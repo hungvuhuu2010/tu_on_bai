@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Webapp tự ôn bài đa môn học">
+    <title>Tự ôn bài</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .page { display: none; }
+        .page.active { display: block; }
+        .page-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:20px; }
+        .search-box { width:100%; max-width:520px; padding:11px 14px; border:1px solid var(--border-color); border-radius:8px; font-size: .95rem; outline:none; }
+        .search-box:focus { border-color:var(--primary-color); box-shadow:0 0 0 3px rgba(37,99,235,.1); }
+        .subject-card, .topic-item { cursor:pointer; width:100%; text-align:left; }
+        .topic-list { display:grid; gap:10px; margin-top:16px; }
+        .topic-item { background:#fff; border:1px solid var(--border-color); border-radius:8px; padding:15px 18px; color:var(--text-main); display:flex; justify-content:space-between; align-items:center; }
+        .topic-item:hover { border-color:var(--primary-color); background:#eff6ff; }
+        .breadcrumb { color:var(--text-muted); font-size:.9rem; margin-bottom:16px; }
+        .lesson-layout { display:grid; grid-template-columns:260px minmax(0,1fr); gap:20px; align-items:start; }
+        .lesson-sidebar, .lesson-content, .mode-card { background:#fff; border:1px solid var(--border-color); border-radius:10px; padding:20px; }
+        .lesson-sidebar h3, .lesson-content h2 { margin-bottom:14px; color:var(--dark-bg); }
+        .lesson-nav { display:grid; gap:7px; }
+        .lesson-nav button { text-align:left; border:0; background:#f8fafc; padding:10px 12px; border-radius:6px; cursor:pointer; color:var(--text-main); }
+        .lesson-nav button.active, .lesson-nav button:hover { background:#dbeafe; color:#1d4ed8; font-weight:600; }
+        .lesson-body { line-height:1.8; }
+        .lesson-body p { margin:10px 0; }
+        .lesson-placeholder { margin-top:16px; border:1px dashed #cbd5e1; background:#f8fafc; border-radius:8px; padding:24px; color:var(--text-muted); text-align:center; }
+        .mode-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:18px; margin-top:20px; }
+        .mode-card h3 { margin:8px 0; color:var(--dark-bg); }
+        .mode-card p { color:var(--text-muted); font-size:.9rem; margin-bottom:16px; }
+        .empty-state { color:var(--text-muted); padding:20px; text-align:center; background:#fff; border:1px dashed var(--border-color); border-radius:8px; }
+        @media (max-width:700px) {
+            .portal-header { padding:14px 18px; }
+            .user-info { gap:8px; }
+            .lesson-layout { grid-template-columns:1fr; }
+            .lesson-sidebar { order:0; }
+            .lesson-content { order:1; }
+        }
+		
+		.topic-page-actions { margin: 12px 0; }
+		.multi-review-toolbar, .multi-review-footer {
+			display:flex; justify-content:space-between; align-items:center;
+			gap:12px; flex-wrap:wrap; margin:14px 0;
+		}
+		.multi-review-row {
+			display:flex; align-items:flex-start; gap:12px;
+			background:#fff; border:1px solid var(--border-color);
+			border-radius:8px; padding:13px 15px;
+		}
+		.multi-review-row:hover { border-color:var(--primary-color); }
+		.multi-review-row input[type="checkbox"] { margin-top:4px; width:18px; height:18px; flex:0 0 auto; }
+		.multi-review-row label { cursor:pointer; flex:1; }
+		.multi-review-path { display:block; margin-top:3px; color:var(--text-muted); font-size:.82rem; }
+		.multi-review-folder {
+			background:#f8fafc; border:1px solid var(--border-color);
+			border-radius:8px; padding:12px 15px; font-weight:600;
+		}
+		.multi-review-footer { justify-content:flex-end; }
+
+		.multi-review-bulk-actions {
+            display:flex;
+            gap:8px;
+            flex-wrap:wrap;
+        }
+        @media (max-width:700px) {
+            .multi-review-bulk-actions { width:100%; }
+            .multi-review-bulk-actions button { flex:1 1 100%; }
+        }
+
+    </style>
+	
+	<!-- MathJax: hỗ trợ hiển thị công thức Toán học viết bằng LaTeX -->
+	<script>
+	  window.MathJax = {
+		tex: {
+		  inlineMath: [['\\\\(', '\\\\)'],['$','$']],
+		  displayMath: [['\\\\[', '\\\\]'],['$$','$$']]
+		},
+		options: {
+		  skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+		},
+		startup: {
+		  typeset: false
+		}
+	  };
+	</script>
+	<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+</head>
+<body>
+    <div class="dashboard-container">
+        <header class="portal-header">
+			<div class="logo-area" id="home-logo" role="button" tabindex="0" aria-label="Về trang chọn môn học">
+                <div class="portal-logo" aria-hidden="true">📚</div>
+                <div>
+                    <h1>TỰ ÔN BÀI</h1>
+                    <span class="badge">HỌC TẬP CHỦ ĐỘNG</span>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button type="button" class="btn btn-secondary" id="open-study-history">📖 Lịch sử</button>
+                <div class="user-info">
+                    <span>Xin chào, học sinh!</span>
+                </div>
+            </div>
+
+        </header>
+
+        <main class="portal-content">
+            <!-- MÀN HÌNH 1: CHỌN MÔN -->
+            <section id="page-subjects" class="page active">
+                <div class="section-title">
+                    <h2>① CHỌN MÔN HỌC</h2>
+                    <p>Chọn môn học bạn muốn ôn tập.</p>
+                </div>
+                <div id="subject-list" class="app-grid"></div>
+            </section>
+
+            <!-- MÀN HÌNH 2: CHỌN CHỦ ĐỀ -->
+            <section id="page-topics" class="page">
+                <div class="breadcrumb">
+                    <button class="btn btn-secondary btn-sm" data-go="subjects">← Chọn môn khác</button>
+                </div>
+                <div class="page-heading">
+                    <div class="section-title">
+                        <h2 id="topic-page-title">② CHỌN CHỦ ĐỀ</h2>
+                        <p>Tìm kiếm bài học bạn muốn ôn tập.</p>
+                    </div>
+                </div>
+                <div class="topic-page-actions">
+					<button type="button" class="btn btn-success" id="open-multi-review">
+						☑ Ôn tập tổng hợp nhiều bài <br>
+					</button>
+					<button type="button" class="btn btn-primary" id="open-description-exam">
+						✍ Tạo đề theo mô tả
+					</button>
+
+				</div>
+				<input id="topic-search" class="search-box" type="search"
+					   placeholder="🔍 Tìm tên chủ đề..." aria-label="Tìm tên chủ đề">
+				<div id="topic-list" class="topic-list"></div>
+
+				
+            </section>
+			
+			<!-- MÀN HÌNH: TẠO ĐỀ THEO MÔ TẢ -->
+			<section id="page-description-exam" class="page">
+				<div class="breadcrumb">
+					<button type="button" class="btn btn-secondary btn-sm" data-go="topics">← Quay lại chủ đề</button>
+				</div>
+				<div class="section-title">
+					<h2>✍ TẠO ĐỀ THEO MÔ TẢ</h2>
+					<p id="description-exam-subtitle">Hãy mô tả đề bạn muốn tạo theo cách tự nhiên.</p>
+				</div>
+				<div class="lesson-content">
+					<label for="exam-description" style="display:block; font-weight:600; margin-bottom:10px;">
+						Mô tả yêu cầu đề
+					</label>
+					<textarea id="exam-description" class="search-box" rows="10"
+						placeholder="Ví dụ: Tạo đề Tiếng Anh lớp 6 gồm 10 câu về tính từ so sánh hơn ..."
+						style="width:100%; min-height:220px; resize:vertical;"></textarea>
+					<p class="text-muted" style="margin-top:8px;">
+						Bạn không cần viết theo mẫu. Có thể nhập ngắn gọn, mô tả chi tiết hoặc dán ma trận đề vào đây.
+					</p>
+					<div id="description-exam-message" class="app-status" hidden aria-live="polite"></div>
+				</div>
+			</section>
+
+			<!-- MÀN HÌNH: ÔN TẬP TỔNG HỢP -->
+			<section id="page-multi-review" class="page">
+				<div class="breadcrumb">
+					<button class="btn btn-secondary btn-sm" data-go="topics">← Quay lại chủ đề</button>
+				</div>
+				<div class="section-title">
+					<h2>☑ ÔN TẬP TỔNG HỢP</h2>
+					<p id="multi-review-subtitle">Chọn nhiều bài học trong cùng môn để ôn tập.</p>
+				</div>
+				<input id="multi-review-search" class="search-box" type="search"
+					   placeholder="🔍 Tìm bài học..." aria-label="Tìm bài học để chọn">
+				<div class="multi-review-toolbar">
+				   <span id="multi-review-count">Đã chọn: 0 bài</span>
+				   <div class="multi-review-bulk-actions">
+					   <button type="button" class="btn btn-secondary btn-sm" id="multi-review-select-visible">Chọn kết quả đang hiển thị</button>
+					   <button type="button" class="btn btn-secondary btn-sm" id="multi-review-deselect-visible">Bỏ chọn kết quả đang hiển thị</button>
+					   <button type="button" class="btn btn-secondary btn-sm" id="multi-review-clear">Bỏ chọn tất cả</button>
+				   </div>
+			   </div>
+
+				<div id="multi-review-list" class="topic-list"></div>
+				<div class="multi-review-footer">
+					<button type="button" class="btn btn-success" id="multi-review-continue" disabled>
+						Tiếp tục (0 bài đã chọn)
+					</button>
+				</div>
+				<p id="multi-review-message" class="alert-box" aria-live="polite"></p>
+			</section>
+
+            <!-- MÀN HÌNH 3: TRANG BÀI HỌC -->
+            <section id="page-lesson" class="page">
+                <div class="breadcrumb">
+                    <button class="btn btn-secondary btn-sm" data-go="topics">← Quay lại danh sách chủ đề</button>
+                </div>
+                <div class="page-heading">
+                    <div class="section-title">
+                        <h2 id="lesson-title">Bài học</h2>
+                        <p id="lesson-subtitle">Nội dung ôn tập</p>
+                    </div>
+                    <button class="btn btn-success" data-go="practice">Vào phần tương tác →</button>
+                </div>
+
+                <div class="lesson-layout">
+                    <aside class="lesson-sidebar">
+                        <h3>📑 Mục lục kiến thức</h3>
+                        <nav id="lesson-nav" class="lesson-nav" aria-label="Mục lục bài học"></nav>
+                    </aside>
+                    <article class="lesson-content">
+                        <div id="lesson-body" class="lesson-body"></div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- MÀN HÌNH 4: TƯƠNG TÁC -->
+            <section id="page-practice" class="page">
+                <div class="breadcrumb">
+                    <button class="btn btn-secondary btn-sm" data-go="lesson">← Quay lại bài học</button>
+                </div>
+                <div class="section-title">
+                    <h2>🎯 TƯƠNG TÁC VÀ LUYỆN TẬP</h2>
+                    <p id="practice-subtitle">Chọn hình thức luyện tập.</p>
+                </div>
+                <div class="mode-grid">
+                    <div class="mode-card">
+                        <div class="app-icon">📝</div>
+                        <h3>Luyện tập 10 câu</h3>
+                        <p>Làm 10 câu hỏi để kiểm tra mức độ hiểu bài.</p>
+                        <button class="btn btn-primary" data-mode="practice">Bắt đầu luyện tập</button>
+                    </div>
+                    <div class="mode-card">
+                        <div class="app-icon">🏆</div>
+                        <h3>Thử thách điểm 10</h3>
+                        <p>Thử sức với bộ câu hỏi nâng cao và chinh phục điểm tối đa.</p>
+                        <button class="btn btn-success" data-mode="challenge">Bắt đầu thử thách</button>
+                    </div>
+                </div>
+				<div id="practice-scope-panel" class="practice-scope-panel" hidden>
+                    <div class="practice-scope-heading">
+                        <h3 id="practice-scope-title">Chọn nội dung luyện tập</h3>
+                        
+                    </div>
+                    <div class="practice-scope-actions">
+                        <button type="button" class="btn btn-secondary btn-sm" data-practice-scope-select-all>Chọn tất cả</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-practice-scope-clear>Bỏ chọn tất cả</button>
+                    </div>
+                    <div id="practice-scope-list" class="practice-scope-list"></div>
+                    <p id="practice-scope-summary" class="practice-scope-summary"></p>
+					<div class="practice-question-count">
+						<label for="practice-question-count">Số câu hỏi muốn luyện:</label>
+						<select id="practice-question-count">
+							<option value="10">10 câu</option>
+							<option value="15">15 câu</option>
+							<option value="20">20 câu</option>
+						</select>
+					</div>
+                    <div class="practice-scope-footer">
+                        <button type="button" class="btn btn-secondary" data-practice-scope-back>← Quay lại</button>
+                        <button type="button" class="btn btn-primary" data-practice-scope-start>Tiếp tục luyện tập →</button>
+                    </div>
+                </div>
+                <p id="mode-message" class="alert-box" aria-live="polite"></p>
+            </section>
+			
+			<!-- MÀN HÌNH 5: KHUNG RENDER CÂU HỎI -->
+			<section id="page-question-render" class="page">
+				<div class="breadcrumb">
+					<button type="button" class="btn btn-secondary btn-sm" data-go="practice">← Quay lại chọn chế độ</button>
+				</div>
+				<div class="section-title">
+					<h2 id="question-render-title">🎯 BÀI LUYỆN TẬP</h2>
+					<p id="question-render-subtitle"></p>
+				</div>
+				<div id="question-render-root" class="question-render-root" data-theme="default">
+					<div class="empty-state">Khung hiển thị câu hỏi sẽ được khởi tạo tại đây.</div>
+				</div>
+			</section>
+
+
+			<!-- TRANG LỊCH SỬ & PHÂN TÍCH HỌC TẬP -->
+            <section id="page-history" class="page">
+                <div class="history-page-header">
+                    <button type="button" class="btn btn-secondary btn-sm" id="history-back">← Quay lại</button>
+                    <div class="section-title">
+                        <h2>📖 LỊCH SỬ & PHÂN TÍCH HỌC TẬP</h2>
+                        <p>Theo dõi quá trình và kết quả ôn luyện của bạn.</p>
+                    </div>
+                </div>
+
+
+                <!-- 1. TỔNG QUAN -->
+                <section class="history-section" aria-labelledby="history-overview-title">
+                    <div class="history-section-heading">
+                        <h3 id="history-overview-title">① Tổng quan học tập</h3>
+                        <span class="history-section-note">Toàn bộ dữ liệu luyện tập</span>
+                    </div>
+                    <div class="history-stat-grid">
+                        <article class="history-stat-card">
+                            <span class="history-stat-icon">📝</span>
+                            <div class="history-stat-label">Tổng số phiên</div>
+                            <strong id="history-total-sessions">—</strong>
+                        </article>
+                        <article class="history-stat-card">
+                            <span class="history-stat-icon">📅</span>
+                            <div class="history-stat-label">Phiên tháng này</div>
+                            <strong id="history-month-sessions">—</strong>
+                        </article>
+                        <article class="history-stat-card">
+                            <span class="history-stat-icon">🎯</span>
+                            <div class="history-stat-label">Điểm trung bình</div>
+                            <strong id="history-average-score">—</strong>
+                        </article>
+                        <article class="history-stat-card">
+                            <span class="history-stat-icon">📚</span>
+                            <div class="history-stat-label">Số môn đã luyện</div>
+                            <strong id="history-subject-count">—</strong>
+                        </article>
+                    </div>
+
+                    <div class="history-overview-lower">
+                        <article class="history-panel history-radar-panel">
+                            <h3>🕸️ Tần suất luyện tập theo môn</h3>
+                            <div id="history-radar-placeholder" class="history-chart-placeholder">
+                                <div class="history-placeholder-icon">🕸️</div>
+                                <strong>Biểu đồ mạng nhện</strong>
+                                <p>Biểu đồ sẽ hiển thị tần suất luyện tập từng môn sau khi kết nối dữ liệu lịch sử.</p>
+                            </div>
+                        </article>
+                        <article class="history-panel history-summary-panel">
+                            <h3>📌 Ghi chú tổng quan</h3>
+                            <div class="history-chart-placeholder history-summary-placeholder">
+                                <p>Phần phân tích tổng quan sẽ được cập nhật từ dữ liệu các phiên luyện tập đã lưu.</p>
+                            </div>
+                        </article>
+                    </div>
+                </section>
+
+                <!-- 2. BỘ LỌC -->
+                <section class="history-section history-filter-section" aria-labelledby="history-filter-title">
+                    <div class="history-section-heading">
+                        <h3 id="history-filter-title">② Lọc lịch sử</h3>
+                        <button type="button" class="btn btn-secondary btn-sm" id="history-clear-filters">↻ Xóa lọc</button>
+                    </div>
+                    <div class="history-filter-grid">
+                        <label class="history-filter-field history-filter-keyword">
+                            <span>Từ khóa</span>
+                            <input type="search" id="history-keyword" placeholder="Tìm tên chủ đề...">
+                        </label>
+                        <label class="history-filter-field">
+                            <span>Môn học</span>
+                            <select id="history-subject-filter">
+                                <option value="">Tất cả môn học</option>
+                            </select>
+                        </label>
+                        <label class="history-filter-field">
+                            <span>Chủ đề</span>
+                            <select id="history-topic-filter" disabled>
+                                <option value="">Tất cả chủ đề</option>
+                            </select>
+                        </label>
+                        <label class="history-filter-field">
+                            <span>Thời gian</span>
+                            <select id="history-date-filter">
+                                <option value="all">Tất cả thời gian</option>
+                                <option value="today">Hôm nay</option>
+                                <option value="7days">7 ngày gần đây</option>
+                                <option value="month">Tháng này</option>
+                                <option value="custom">Tùy chọn ngày (sẽ bổ sung)</option>
+                            </select>
+                        </label>
+                        <label class="history-filter-field">
+                            <span>Chế độ</span>
+                            <select id="history-mode-filter">
+                                <option value="">Tất cả chế độ</option>
+                            </select>
+                        </label>
+                        <label class="history-filter-field">
+                            <span>Sắp xếp</span>
+                            <select id="history-sort-filter">
+                                <option value="newest">Mới nhất</option>
+                                <option value="oldest">Cũ nhất</option>
+                                <option value="score-high">Điểm cao → thấp</option>
+                                <option value="score-low">Điểm thấp → cao</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p class="history-filter-hint">Các bộ lọc sẽ được kết nối với dữ liệu lịch sử ở bước tiếp theo.</p>
+                </section>
+
+
+                <!-- 3. DANH SÁCH KẾT QUẢ -->
+                <section class="history-section" aria-labelledby="history-results-title">
+                    <div class="history-section-heading history-results-heading">
+                        <h3 id="history-results-title">③ Kết quả luyện tập</h3>
+                        <span id="history-result-count" class="history-section-note">Chưa kết nối dữ liệu</span>
+                    </div>
+                    <div class="history-table-wrap">
+                        <table class="history-table">
+                            <thead>
+                                <tr>
+                                    <th>Môn / Chủ đề</th>
+                                    <th>Thời gian</th>
+                                    <th>Chế độ</th>
+                                    <th>Số câu</th>
+                                    <th>Điểm</th>
+                                    <th>Chi tiết</th>
+                                </tr>
+                            </thead>
+                            <tbody id="history-results-body">
+                                <tr>
+                                    <td colspan="6">
+                                        <div class="history-empty-state">
+                                            <div>📭</div>
+                                            <strong>Chưa có dữ liệu lịch sử hiển thị</strong>
+                                            <p>Ở bước tiếp theo, danh sách này sẽ lấy các phiên đã lưu trong IndexedDB.</p>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </section>
+
+        </main>
+    </div>
+
+    <script type="module" src="./js/script.js"></script>
+</body>
+</html>
