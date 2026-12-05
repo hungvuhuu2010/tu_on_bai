@@ -289,9 +289,7 @@ function renderTopics(keyword = "") {
         const hasChildren = topics.some(row =>
             String(row.parent_topic_id || "").trim() === getLessonId(topic)
         );
-        const pathLabel = query
-            ? getTopicPath(topic).map(item => item.topic_name).join(" › ")
-            : (topic.chapter || topic.keywords || "");
+        const pathLabel = topic.chapter || topic.keywords || "";
         const icon = hasChildren ? "📁" : "📘";
         const actionLabel = hasChildren ? "Mở chủ đề con" : "Vào bài học";
 
@@ -1092,6 +1090,88 @@ function renderQuestionBody(question, interaction, answer) {
     return `<div class="question-type-unsupported">Chưa hỗ trợ hiển thị dạng câu hỏi: ${esc(type || "không xác định")}</div>`;
 }
 
+// XEM LẠI CÂU TRẢ LỜI
+function renderPracticeAnswerReview(question, interaction, answer) {
+    const esc = escapeHTML;
+    const type = String(interaction.type || question.type || question.question_type || "");
+    const answerKey = interaction.answer || {};
+    const rows = [];
+    const formatValue = value => value === true ? "Đúng" : value === false ? "Sai" : String(value ?? "Chưa trả lời");
+
+    if (type === "single_choice" || type === "multiple_choice") {
+        const options = Array.isArray(interaction.options) ? interaction.options : [];
+        const selected = (answer.selected || []).map(String);
+        const correct = normalizeCorrectList(answerKey.correct);
+        options.forEach(option => {
+            const id = String(option.id);
+            const isSelected = selected.includes(id);
+            const isCorrect = correct.includes(id);
+            if (isSelected || isCorrect) {
+                rows.push(`<div class="practice-review-answer-row ${isCorrect ? "is-correct" : "is-wrong"}">
+                    <strong>${isCorrect ? "Đáp án đúng" : "Bạn đã chọn"}:</strong> ${esc(option.text || id)}
+                    ${isSelected && isCorrect ? " · Bạn chọn đúng" : isSelected && !isCorrect ? " · Bạn chọn sai" : ""}
+                </div>`);
+            }
+        });
+        if (!rows.length) rows.push(`<div class="practice-review-answer-row">Bạn chưa chọn đáp án. Đáp án đúng: ${correct.map(id => esc(options.find(option => String(option.id) === id)?.text || id)).join(", ") || "Chưa có dữ liệu"}</div>`);
+    } else if (type === "true_false") {
+        (interaction.statements || []).forEach((statement, index) => {
+            const id = String(statement.id);
+            const hasAnswer = Object.prototype.hasOwnProperty.call(answer.values || {}, id);
+            const student = hasAnswer ? answer.values[id] : null;
+            const correct = statement.correct;
+            const isCorrect = hasAnswer && student === correct;
+            rows.push(`<div class="practice-review-answer-row ${isCorrect ? "is-correct" : "is-wrong"}">
+                <strong>${esc(statement.text || `Mệnh đề ${index + 1}`)}</strong>
+                <div>Bạn trả lời: ${esc(formatValue(student))}</div>
+                <div>Đáp án đúng: ${esc(formatValue(correct))}</div>
+            </div>`);
+        });
+    } else if (type === "number") {
+        rows.push(`<div class="practice-review-answer-row"><div>Bạn trả lời: <strong>${esc(answer.value ?? "Chưa trả lời")}</strong></div><div>Đáp án: <strong>${esc(answerKey.value ?? "Chưa có dữ liệu")}</strong>${interaction.unit ? ` ${esc(interaction.unit)}` : ""}</div></div>`);
+    } else if (type === "fill_blank") {
+        const blanks = Array.isArray(interaction.blanks) ? interaction.blanks : [];
+        if (blanks.length) {
+            blanks.forEach((blank, index) => {
+                const student = answer.values?.[blank.id] ?? "";
+                const accepted = normalizeCorrectList(blank.accepted_answers);
+                const isCorrect = compareTextAnswer(student, accepted, blank);
+                rows.push(`<div class="practice-review-answer-row ${isCorrect ? "is-correct" : "is-wrong"}"><strong>Ô ${index + 1}</strong><div>Bạn trả lời: ${esc(student || "Chưa trả lời")}</div><div>Đáp án chấp nhận: ${accepted.map(esc).join(" / ") || "Chưa có dữ liệu"}</div></div>`);
+            });
+        } else {
+            const accepted = normalizeCorrectList(answerKey.accepted_answers || answerKey.correct || answerKey.value);
+            rows.push(`<div class="practice-review-answer-row"><div>Bạn trả lời: ${esc(answer.text || "Chưa trả lời")}</div><div>Đáp án chấp nhận: ${accepted.map(esc).join(" / ") || "Chưa có dữ liệu"}</div></div>`);
+        }
+    } else if (type === "ordering") {
+        const items = interaction.items || [];
+        const itemMap = new Map(items.map(item => [String(item.id), String(item.text || item.id)]));
+        const studentOrder = normalizeCorrectList(answer.order);
+        const correctOrder = normalizeCorrectList(answerKey.correct_order);
+        rows.push(`<div class="practice-review-answer-row"><strong>Thứ tự bạn đã sắp xếp:</strong><ol>${studentOrder.map(id => `<li>${esc(itemMap.get(id) || id)}</li>`).join("") || "<li>Chưa sắp xếp</li>"}</ol></div>`);
+        rows.push(`<div class="practice-review-answer-row is-correct"><strong>Thứ tự đúng:</strong><ol>${correctOrder.map(id => `<li>${esc(itemMap.get(id) || id)}</li>`).join("") || "<li>Chưa có dữ liệu</li>"}</ol></div>`);
+    } else if (type === "matching") {
+        const groupA = interaction.group_a || [];
+        const groupB = interaction.group_b || [];
+        const aMap = new Map(groupA.map(item => [String(item.id), String(item.text || item.id)]));
+        const bMap = new Map(groupB.map(item => [String(item.id), String(item.text || item.id)]));
+        const studentPairs = answer.pairs || {};
+        const correctPairs = answerKey.pairs || [];
+        correctPairs.forEach(pair => {
+            const studentB = studentPairs[pair.a];
+            const isCorrect = String(studentB ?? "") === String(pair.b);
+            rows.push(`<div class="practice-review-answer-row ${isCorrect ? "is-correct" : "is-wrong"}"><div><strong>${esc(aMap.get(String(pair.a)) || pair.a)}</strong> → ${esc(bMap.get(String(studentB)) || (studentB ? studentB : "Chưa ghép"))}</div><div>Đáp án đúng: ${esc(bMap.get(String(pair.b)) || pair.b)}</div></div>`);
+        });
+    }
+
+    const explanation = interaction.explanation || question.explanation || question.solution || "";
+    return `<section class="practice-review-feedback" aria-label="Đối chiếu câu trả lời">
+        <h4>Đối chiếu câu trả lời</h4>
+        ${rows.join("") || `<p>Chưa có dữ liệu đáp án để đối chiếu cho dạng câu hỏi này.</p>`}
+        ${explanation ? `<div class="practice-review-explanation"><strong>Giải thích:</strong> ${esc(explanation)}</div>` : ""}
+    </section>`;
+}
+
+
 
 function renderPracticeQuestion() {
     const questions = state.practiceQuestions || [];
@@ -1134,6 +1214,8 @@ function renderPracticeQuestion() {
 	
 	
     const answer = getPracticeAnswer(question);
+	const reviewMode = state.practiceReviewMode === true;
+
     const typeLabel = interaction.type || question.type || question.question_type || "Câu hỏi";
     const answered = Object.keys(answer).length > 0;
 
@@ -1148,14 +1230,20 @@ function renderPracticeQuestion() {
                 ${String(typeLabel).toLowerCase() === "fill_blank" ? "" : `<h3 class="question-render-question">${escapeHTML(question.question_text || question.q || question.text || "")}</h3>`}
                 ${question.image_url || question.image_path || question.image ? `<div class="question-render-image"><img src="${escapeHTML(question.image_url || question.image_path || question.image)}" alt="${escapeHTML(question.image_alt || "Hình minh họa câu hỏi")}"></div>` : ""}
 
-                ${renderQuestionBody(question, interaction, answer)}
+                ${reviewMode
+					? `<fieldset class="practice-review-locked" disabled>${renderQuestionBody(question, interaction, answer)}</fieldset>
+					   ${renderPracticeAnswerReview(question, interaction, answer)}`
+					: renderQuestionBody(question, interaction, answer)}
+
 
             </div>
             <div class="question-render-nav">
-                <button type="button" class="btn btn-secondary" data-question-prev ${index === 0 ? "disabled" : ""}" ${index === 0 ? "disabled" : ""}>← Câu trước</button>
-                <span>${index + 1} / ${questions.length}</span>
-                <button type="button" class="btn btn-primary" data-question-next ${index === questions.length - 1 ? "disabled" : ""}" ${index === questions.length - 1 ? "disabled" : ""}>Câu sau →</button>
-            </div>
+				<button type="button" class="btn btn-secondary" data-question-prev ${index === 0 ? "disabled" : ""} ${index === 0 ? "disabled" : ""}>← Câu trước</button>
+				<span>${index + 1} / ${questions.length}</span>
+				<button type="button" class="btn btn-primary" data-question-next ${index === questions.length - 1 ? "disabled" : ""} ${index === questions.length - 1 ? "disabled" : ""}>Câu sau →</button>
+			</div>
+			${reviewMode ? `<div class="question-render-submit"><button type="button" class="btn btn-secondary" data-grading-back>← Quay lại kết quả</button></div>` : ""}
+
             <div class="question-render-index" aria-label="Danh sách câu hỏi">
                 ${questions.map((item, i) => {
                     const id = String(item.question_id ?? item.id ?? i);
@@ -1163,9 +1251,8 @@ function renderPracticeQuestion() {
                     return `<button type="button" data-question-index="${i}" class="${i === index ? "active" : ""} ${hasAnswer ? "answered" : ""}" aria-label="Đi tới câu ${i + 1}">${i + 1}</button>`;
                 }).join("")}
             </div>
-			<div class="question-render-submit">
-				<button type="button" class="btn btn-success" data-practice-grade>Chấm điểm bài làm</button>
-			</div>
+			${reviewMode ? "" : `<div class="question-render-submit"><button type="button" class="btn btn-success" data-practice-grade>Chấm điểm bài làm</button></div>`}
+
         </div>`;
 	
 	
@@ -1346,8 +1433,8 @@ function openPracticeScope(mode) {
     const panel = document.getElementById("practice-scope-panel");
     const modeGrid = document.querySelector("#page-practice .mode-grid");
     const list = document.getElementById("practice-scope-list");
-    const summary = document.getElementById("practice-scope-summary");
     const message = document.getElementById("mode-message");
+    const keywordInput = document.getElementById("practice-keyword");
 
     if (!sections.length) {
         if (message) message.textContent = "Chủ đề chưa có danh sách nội dung để chọn.";
@@ -1355,8 +1442,8 @@ function openPracticeScope(mode) {
     }
 
     state.practicePendingMode = mode;
-    // Mặc định chọn toàn bộ nội dung mỗi lần mở form.
     state.practiceSelectedTopicIds = sections.map(section => String(section.id));
+    if (keywordInput) keywordInput.value = "";
 
     if (modeGrid) modeGrid.hidden = true;
     if (panel) panel.hidden = false;
@@ -1385,14 +1472,14 @@ function openPracticeScope(mode) {
 }
 
 
+
 function updatePracticeScopeSummary() {
     const sections = getPracticeSections();
     const selected = new Set(state.practiceSelectedTopicIds || []);
+    const keyword = String(document.getElementById("practice-keyword")?.value || "").trim();
+    const summary = document.getElementById("practice-scope-summary");
     const questionPool = state.currentTopicData?.questions || [];
-    const selectedQuestions = questionPool.filter(question =>
-        selected.has(String(question.topic_id ?? "").trim())
-    );
-    // Cập nhật số câu sau khi ngân hàng câu hỏi tải nền xong, kể cả khi form đã mở.
+
     document.querySelectorAll("[data-practice-topic-id]").forEach(input => {
         const id = String(input.dataset.practiceTopicId);
         const loadedCount = questionPool.filter(question =>
@@ -1403,12 +1490,18 @@ function updatePracticeScopeSummary() {
         const label = input.closest(".practice-scope-item")?.querySelector(".practice-scope-count");
         if (label) label.textContent = count ? `${count} câu` : "Chưa có câu";
     });
-    const summary = document.getElementById("practice-scope-summary");
-    if (summary) {
-        summary.textContent = `Đã chọn ${selected.size}/${sections.length} nội dung · ${selectedQuestions.length} câu hỏi khớp`;
-    }
-}
 
+    if (!summary) return;
+    if (keyword) {
+        summary.textContent = "Đang luyện theo từ khóa: " + keyword + " · AI sẽ tạo câu hỏi theo trọng tâm này.";
+        return;
+    }
+
+    const selectedQuestions = questionPool.filter(question =>
+        selected.has(String(question.topic_id ?? "").trim())
+    );
+    summary.textContent = `Đã chọn ${selected.size}/${sections.length} nội dung · ${selectedQuestions.length} câu hỏi khớp`;
+}
 
 
 
@@ -1426,60 +1519,80 @@ async function startPractice(mode) {
     const selectedIds = new Set(state.practiceSelectedTopicIds || []);
     const message = document.getElementById("mode-message");
     const countSelect = document.getElementById("practice-question-count");
+    const keyword = String(document.getElementById("practice-keyword")?.value || "").trim();
     const requestedCount = Number(countSelect?.value || state.practiceQuestionCount || 10);
     const label = mode === "practice"
         ? `Luyện tập ${requestedCount} câu`
         : `Thử thách ${requestedCount} câu`;
 
-    if (!selectedIds.size) {
-        if (message) message.textContent = "Bạn cần chọn ít nhất một nội dung để luyện tập.";
+    if (!keyword && !selectedIds.size) {
+        if (message) message.textContent = "Bạn cần nhập từ khóa hoặc chọn ít nhất một đề mục để luyện tập.";
         return;
     }
 
-    // Đảm bảo tải ngân hàng câu hỏi đã kết thúc trước khi quyết định có gọi AI.
-    if (state.questionLoadPromise) {
+    if (state.questionLoadPromise && !keyword) {
         try { await state.questionLoadPromise; } catch (_) {}
     }
 
     const allQuestions = state.currentTopicData?.questions || [];
-    const selectedAll = sections.length > 0 && sections.every(section => selectedIds.has(String(section.id)));
-    const filteredQuestions = allQuestions.filter(question => {
+    const selectedAll = sections.length > 0 && sections.every(section =>
+        selectedIds.has(String(section.id))
+    );
+    const filteredQuestions = keyword ? [] : allQuestions.filter(question => {
         const sectionId = String(question.topic_id ?? question.lesson_id ?? "").trim();
         if (!sectionId) return selectedAll;
         return selectedIds.has(sectionId);
     });
 
-    // Thử nghiệm: chọn 10 câu và ngân hàng trong phạm vi đã chọn không đủ 10
-    // thì tạo cả bộ 10 câu bằng AI, không trộn ngân hàng vào bộ thử nghiệm.
-    const useAIExperiment = requestedCount === 10 && filteredQuestions.length < 10;
+    // Có từ khóa: luôn tạo trọn bộ bằng AI. Không có từ khóa:
+    // chỉ gọi AI khi ngân hàng chưa đủ số câu được yêu cầu.
+    const useAI = Boolean(keyword) || filteredQuestions.length < requestedCount;
     let practiceQuestions = filteredQuestions;
     let aiStats = null;
 
-    if (useAIExperiment) {
-        const topicId = state.currentTopic?.topic_id;
+    if (useAI) {
+        const topicId = state.currentTopic?.topic_id || state.currentTopic?.lesson_id;
+        const topicName = String(state.currentTopic?.topic_name || state.currentTopic?.name || "").trim();
         if (!topicId) {
             if (message) message.textContent = "Không xác định được chủ đề để tạo câu hỏi AI.";
             return;
         }
+        if (keyword && !topicName) {
+            if (message) message.textContent = "Không xác định được tên bài học. Vui lòng tải lại bài học.";
+            return;
+        }
+
         const startedAt = Date.now();
-        if (message) message.textContent = "Ngân hàng chưa đủ 10 câu. Đang tạo bộ 10 câu hoàn toàn bằng AI...";
+        if (message) {
+            message.textContent = keyword
+                ? "AI đang tạo câu hỏi theo từ khóa bạn nhập..."
+                : "Ngân hàng câu hỏi chưa đủ. AI đang tạo thêm câu hỏi...";
+        }
         showPracticeLoadingOverlay(
-            "AI đang tạo 10 câu hỏi",
-            "Đang đọc kiến thức đã chọn và tạo bộ câu hỏi đa dạng. Vui lòng chờ..."
+            "AI đang tạo câu hỏi",
+            keyword
+                ? "Đang tập trung vào từ khóa và vận dụng kiến thức liên quan. Vui lòng chờ..."
+                : "Đang tạo câu hỏi theo các đề mục đã chọn. Vui lòng chờ..."
         );
+
         try {
-            const result = await generateAIPracticeQuestions(topicId, Array.from(selectedIds), 10);
+            const result = await generateAIPracticeQuestions(
+                topicId,
+                keyword ? [] : Array.from(selectedIds),
+                requestedCount,
+                { topicName, keyword }
+            );
             const generated = Array.isArray(result?.questions) ? result.questions : [];
             aiStats = {
                 frontendElapsedMs: Date.now() - startedAt,
                 backendElapsedMs: Number(result?.elapsed_ms || 0),
                 generated: generated.length,
-                requested: Number(result?.requested || 10),
+                requested: Number(result?.requested || requestedCount),
                 invalid: Number(result?.invalid_count || 0)
             };
             practiceQuestions = generated;
             if (!generated.length) {
-                if (message) message.textContent = "AI không tạo được câu hỏi hợp lệ. Vui lòng thử lại.";
+                if (message) message.textContent = "AI không tạo được câu hỏi hợp lệ. Vui lòng thử lại hoặc đổi từ khóa.";
                 return;
             }
         } catch (error) {
@@ -1492,14 +1605,14 @@ async function startPractice(mode) {
     }
 
     if (!practiceQuestions.length) {
-        if (message) message.textContent = "Không có câu hỏi phù hợp với nội dung đã chọn.";
+        if (message) message.textContent = "Không có câu hỏi phù hợp với phạm vi đã chọn.";
         return;
     }
 
     state.practiceMode = mode;
     state.practiceQuestionCount = requestedCount;
     state.practiceQuestions = shufflePracticeItems(practiceQuestions).slice(0, requestedCount);
-    state.practiceSelectedTopicIds = Array.from(selectedIds);
+    state.practiceSelectedTopicIds = keyword ? [] : Array.from(selectedIds);
     state.practiceQuestionIndex = 0;
     state.practiceAnswers = {};
 
@@ -1511,15 +1624,18 @@ async function startPractice(mode) {
         const selectedNames = sections
             .filter(section => selectedIds.has(String(section.id)))
             .map(section => section.title);
-        const base = `${state.currentSubject?.subject_name || ""} · ${state.currentTopic?.topic_name || ""} · ${selectedNames.join(", ")}`;
+        const scopeLabel = keyword
+            ? `Từ khóa: ${keyword}`
+            : selectedNames.join(", ");
+        const base = `${state.currentSubject?.subject_name || ""} · ${state.currentTopic?.topic_name || ""} · ${scopeLabel}`;
         subtitle.textContent = aiStats
-            ? `${base} · AI: ${aiStats.generated}/10 câu · ${((aiStats.frontendElapsedMs || 0) / 1000).toFixed(1)} giây`
+            ? `${base} · AI: ${aiStats.generated}/${requestedCount} câu · ${(aiStats.frontendElapsedMs / 1000).toFixed(1)} giây`
             : base;
     }
     if (root) root.dataset.theme = state.currentSubject?.subject_id || "default";
     if (message) {
-        message.textContent = aiStats && aiStats.generated < 10
-            ? `AI chỉ tạo được ${aiStats.generated}/10 câu hợp lệ (có ${aiStats.invalid} câu bị loại).`
+        message.textContent = aiStats && aiStats.generated < requestedCount
+            ? `AI chỉ tạo được ${aiStats.generated}/${requestedCount} câu hợp lệ (có ${aiStats.invalid} câu bị loại).`
             : "";
     }
     renderPracticeQuestion();
@@ -1527,10 +1643,7 @@ async function startPractice(mode) {
 }
 
 
-
-
-
-document.addEventListener("click", event => {
+document.addEventListener("click", async event => {
 	if (event.target.closest("#open-multi-review")) {
         openMultiReviewPage();
         return;
@@ -1641,6 +1754,10 @@ document.addEventListener("click", event => {
     }
 
     if (event.target.closest("[data-practice-scope-select-all]")) {
+		const keywordInput = document.getElementById("practice-keyword");
+		if (keywordInput) keywordInput.value = "";
+
+
         state.practiceSelectedTopicIds = getPracticeSections().map(section => String(section.id));
         document.querySelectorAll("[data-practice-topic-id]").forEach(input => input.checked = true);
         updatePracticeScopeSummary();
@@ -1649,6 +1766,9 @@ document.addEventListener("click", event => {
 
 
     if (event.target.closest("[data-practice-scope-clear]")) {
+		const keywordInput = document.getElementById("practice-keyword");
+		if (keywordInput) keywordInput.value = "";
+
         state.practiceSelectedTopicIds = [];
         document.querySelectorAll("[data-practice-topic-id]").forEach(input => input.checked = false);
         updatePracticeScopeSummary();
@@ -1662,8 +1782,29 @@ document.addEventListener("click", event => {
     }
 
 
-    if (event.target.closest("[data-practice-scope-start]")) {
-        startPractice(state.practicePendingMode || "practice");
+    const practiceStartButton = event.target.closest("[data-practice-scope-start]");
+    if (practiceStartButton) {
+        // Chặn click lặp trong lúc đang tải/tạo bộ câu hỏi.
+        if (practiceStartButton.disabled) return;
+
+        const originalText = practiceStartButton.textContent;
+        practiceStartButton.disabled = true;
+        practiceStartButton.textContent = "Đang chuẩn bị câu hỏi...";
+
+        try {
+            await startPractice(state.practicePendingMode || "practice");
+        } catch (error) {
+            console.error("Không thể bắt đầu luyện tập:", error);
+            const message = document.getElementById("mode-message");
+            if (message) {
+                message.textContent = "Không thể bắt đầu luyện tập. Vui lòng thử lại.";
+            }
+        } finally {
+            // Luôn mở lại nút, kể cả khi tải câu hỏi thất bại hoặc hàm return sớm.
+            practiceStartButton.disabled = false;
+            practiceStartButton.textContent = originalText;
+        }
+
         return;
     }
 
@@ -2244,16 +2385,18 @@ document.addEventListener("change", event => {
 
 
     const scopeInput = event.target.closest("[data-practice-topic-id]");
-    if (scopeInput) {
-        const id = String(scopeInput.dataset.practiceTopicId);
-        const selected = new Set(state.practiceSelectedTopicIds || []);
-        if (scopeInput.checked) selected.add(id);
-        else selected.delete(id);
-        state.practiceSelectedTopicIds = Array.from(selected);
-        updatePracticeScopeSummary();
-        return;
-    }
+	if (scopeInput) {
+		const keywordInput = document.getElementById("practice-keyword");
+		if (keywordInput) keywordInput.value = "";
 
+		const selected = new Set(state.practiceSelectedTopicIds || []);
+		const id = String(scopeInput.dataset.practiceTopicId);
+		if (scopeInput.checked) selected.add(id);
+		else selected.delete(id);
+		state.practiceSelectedTopicIds = Array.from(selected);
+		updatePracticeScopeSummary();
+		return;
+	}
 
 	const target = event.target.closest("[data-question-answer]");
     if (target) savePracticeInput(target);
@@ -2265,22 +2408,37 @@ document.addEventListener("click", event => {
 	
 	const gradeButton = event.target.closest("[data-practice-grade]");
     if (gradeButton) {
+        state.practiceReviewMode = false;
         const grading = gradePractice();
+        state.practiceGrading = grading;
         renderPracticeResults(grading);
         savePracticeSession(grading);
         return;
     }
 
+
     const reviewButton = event.target.closest("[data-grading-review]");
     if (reviewButton) {
+        state.practiceReviewMode = true;
         renderPracticeQuestion();
         return;
     }
+
+	const gradingBackButton = event.target.closest("[data-grading-back]");
+    if (gradingBackButton) {
+        state.practiceReviewMode = false;
+        renderPracticeResults(state.practiceGrading);
+        return;
+    }
+
 
     const retryButton = event.target.closest("[data-grading-retry]");
     if (retryButton) {
         state.practiceQuestionIndex = 0;
         state.practiceAnswers = {};
+		state.practiceReviewMode = false;
+		state.practiceGrading = null;
+
         renderPracticeQuestion();
         return;
     }
@@ -2481,6 +2639,7 @@ document.addEventListener("pointercancel", event => {
 });
 
 // Bỏ đáp án khỏi ô hoặc làm lại toàn bộ câu.
+
 document.addEventListener("click", event => {
     const remove = event.target.closest("[data-order-slot-remove]");
     const reset = event.target.closest("[data-order-fill-reset]");
@@ -2501,5 +2660,19 @@ document.addEventListener("click", event => {
     }
 
     renderPracticeQuestion();
+});
+
+document.addEventListener("input", event => {
+    const keywordInput = event.target.closest("#practice-keyword");
+    if (!keywordInput) return;
+
+    const keyword = String(keywordInput.value || "").trim();
+    if (keyword) {
+        state.practiceSelectedTopicIds = [];
+        document.querySelectorAll("[data-practice-topic-id]").forEach(input => {
+            input.checked = false;
+        });
+    }
+    updatePracticeScopeSummary();
 });
 

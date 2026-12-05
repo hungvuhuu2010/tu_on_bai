@@ -53,13 +53,17 @@
           case 'analyzeExamDescription':
             data = analyzeExamDescription_(required_(e, 'description'));
             break;
-          case 'generatePracticeQuestions':     //AI sinh câu hỏi 
+          case 'generatePracticeQuestions':
             data = generatePracticeQuestions_(
               required_(e, 'topic_id'),
               e.parameter.section_ids || '[]',
-              e.parameter.count || 10
+              e.parameter.count || 10,
+              false,
+              e.parameter.topic_name || '',
+              e.parameter.keyword || ''
             );
             break;
+
           case 'getSubjects':
             data = getSubjects_();
             break;
@@ -934,7 +938,7 @@ function getQuestionCounts_(topicId) {
   return counts;
 }
 
-function generatePracticeQuestions_(topicId, rawSectionIds, rawCount, skipQuestionBank) {
+function generatePracticeQuestions_(topicId, rawSectionIds, rawCount, skipQuestionBank, rawTopicName, rawKeyword) {
   const startedAt = Date.now();
   topicId = String(topicId || '').trim();
   if (!topicId) throw new Error('Thiếu topic_id khi tạo câu hỏi AI.');
@@ -949,32 +953,38 @@ function generatePracticeQuestions_(topicId, rawSectionIds, rawCount, skipQuesti
     ? sectionIds.map(id => String(id || '').trim()).filter(Boolean)
     : [];
   sectionIds = Array.from(new Set(sectionIds));
+  const topicName = String(rawTopicName || '').trim();
+  const keyword = String(rawKeyword || '').trim();
+  const keywordMode = Boolean(keyword);
+  // Keyword mode dùng topicId làm ID hợp lệ cho topic_id của câu hỏi AI.
+  // Không sử dụng checkbox/sectionIds và không đọc ngân hàng câu hỏi.
+  if (keywordMode) {
+      sectionIds = [topicId];
+      skipQuestionBank = true;
+  }
   if (!sectionIds.length) throw new Error('Vui lòng chọn ít nhất một đề mục kiến thức.');
 
   const count = Math.max(1, Math.min(Number(rawCount) || 10, 20));
+  
+  
   const selectedSet = new Set(sectionIds);
-  const knowledge = getKnowledgeAll_(topicId).filter(row => {
-    const sectionId = String(row.lesson_id || row.topic_id || '').trim();
-    return selectedSet.has(sectionId) || selectedSet.has('other');
-  });
-  if (!knowledge.length) {
-    throw new Error('Không tìm thấy nội dung kiến thức của các đề mục đã chọn để AI tạo câu hỏi.');
+  const knowledge = keywordMode
+      ? []
+      : getKnowledgeAll_(topicId).filter(row => {
+          const sectionId = String(row.lesson_id || row.topic_id || '').trim();
+          return selectedSet.has(sectionId) || selectedSet.has('other');
+      });
+
+  if (!keywordMode && !knowledge.length) {
+      throw new Error('Không tìm thấy nội dung kiến thức của các đề mục đã chọn để AI tạo câu hỏi.');
   }
 
-  /*  ĐOẠN LẤY NỘI DUNG KIẾN THỨC
-  const knowledgeText = knowledge.map(row => [
-    'ĐỀ MỤC: ' + (row.title || ''),
-    'TÓM TẮT: ' + (row.summary || ''),
-    'NỘI DUNG: ' + (row.content || ''),
-    'TỪ KHÓA: ' + (row.keywords || '')
-  ].join('\n')).join('\n\n').slice(0, 26000);
-  */
-
-  const knowledgeText = knowledge
-  .map(row => row.title || '')
-  .filter(title => title.trim())
-  .join('\n')
-  .slice(0, 26000);
+  const knowledgeText = keywordMode
+      ? ''
+      : knowledge.map(row => row.title || '')
+          .filter(title => title.trim())
+          .join('\n')
+          .slice(0, 26000);
 
 
   // Chế độ thử nghiệm: bỏ qua hoàn toàn việc đọc ngân hàng câu hỏi.
@@ -994,42 +1004,62 @@ function generatePracticeQuestions_(topicId, rawSectionIds, rawCount, skipQuesti
 
   const systemPrompt = [
     'Bạn là chuyên gia xây dựng câu hỏi tự ôn tập bằng tiếng Việt.',
-    //'Tạo câu hỏi chỉ dựa trên nội dung kiến thức được cung cấp; không tự bổ sung kiến thức ngoài nguồn.',
-    'Trả về DUY NHẤT JSON, không Markdown, đúng dạng {"questions":[...]}.',
-    'Mỗi câu có topic_id, question_text, question_type, interaction, explanation, difficulty.',
-    'question_type và interaction.type phải trùng nhau; chỉ dùng các loại: single_choice, multiple_choice, true_false, number, fill_blank, ordering, matching.',
-    'Ưu tiên câu đa dạng, tránh diễn đạt lại cùng một câu; có câu nhận biết, thông hiểu và vận dụng.',
-    'Tạo phân bố đa dạng các loại câu hỏi; với 10 câu, cố gắng dùng đủ 7 loại, phần còn lại phân bổ cho single_choice/multiple_choice/true_false.',
-    'Mỗi câu phải có giải thích ngắn, rõ, dựa trên kiến thức nguồn.',
-    'topic_id phải là một trong các ID được cung cấp; mỗi câu gắn đúng đề mục kiến thức.',
-    'Không tạo hình ảnh; không dùng HTML; không tạo câu thiếu dữ kiện hoặc đáp án mơ hồ.',
-    'Mẫu interaction:',
-    '{"type":"single_choice","options":[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."}],"answer":{"correct":["B"]}}',
-    '{"type":"multiple_choice","options":[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."}],"answer":{"correct":["A","C"]},"grading":{"mode":"exact"}}',
-    '{"type":"true_false","statements":[{"id":"a","text":"...","correct":true},{"id":"b","text":"...","correct":false},{"id":"c","text":"...","correct":true},{"id":"d","text":"...","correct":false}]}',
-    '{"type":"number","answer":{"value":15,"tolerance":0},"unit":"","grading":{"unit_required":false}}',
-    '{"type":"fill_blank","text":"... ______ ...","blanks":[{"id":"BLANK1","accepted_answers":["..."],"case_sensitive":false,"trim":true}]}',
-    '{"type":"ordering","items":[{"id":"I1","text":"..."},{"id":"I2","text":"..."},{"id":"I3","text":"..."}],"answer":{"correct_order":["I2","I1","I3"]}}',
-    '{"type":"matching","group_a":[{"id":"A1","text":"..."},{"id":"A2","text":"..."}],"group_b":[{"id":"B1","text":"..."},{"id":"B2","text":"..."}],"answer":{"pairs":[{"a":"A1","b":"B2"},{"a":"A2","b":"B1"}]}}',
-    'Các ID options/items/group phải duy nhất trong từng câu. Không để đáp án lộ trong question_text hoặc text lựa chọn.',
-    'single_choice phải có 4 lựa chọn và đúng 1 đáp án. multiple_choice có 4-6 lựa chọn và ít nhất 1 đáp án đúng.',
-    'true_false có 3-5 mệnh đề; number phải có answer.value và tolerance là số; fill_blank có blanks và accepted_answers.',
-    'fill_blank: Có thể tạo từ 1 đến 4 chỗ trống trong một câu hỏi. Mỗi chỗ trống phải có một ID duy nhất theo thứ tự BLANK1, BLANK2, BLANK3, BLANK4. Số dấu ______ trong interaction.text phải bằng số phần tử trong interaction.blanks. Mỗi phần tử trong interaction.blanks phải có ID tương ứng và có accepted_answers chứa ít nhất một đáp án được chấp nhận. question_text và interaction.text phải thống nhất nội dung, không được thiếu hoặc thay đổi vị trí chỗ trống. Không tạo quá 4 chỗ trống.',
-    'ordering có ít nhất 3 items và correct_order gồm đủ ID; matching có group_a, group_b và pairs ghép đủ group_a.'
+    
+    keywordMode
+      ? 'Khi có từ khóa, được sử dụng kiến thức phổ thông phù hợp để xây dựng câu hỏi; phải bám sát tên bài học và từ khóa, không mở rộng lan man.'
+      : 'Chỉ sử dụng nội dung kiến thức được cung cấp để xây dựng câu hỏi; không tự bổ sung dữ kiện ngoài nguồn.',
+
+    'Trả về DUY NHẤT JSON hợp lệ, không Markdown, không giải thích bên ngoài JSON, đúng dạng {"questions":[...]}.',
+    'Mỗi câu hỏi phải có topic_id, question_text, question_type, interaction, explanation, difficulty.',
+    'question_type và interaction.type phải trùng nhau; chỉ sử dụng: single_choice, multiple_choice, true_false, number, fill_blank, ordering, matching.',
+    'Ưu tiên câu hỏi đa dạng, tránh lặp lại cùng một ý; có câu nhận biết, thông hiểu và vận dụng.',
+    'Với 10 câu, cố gắng sử dụng đủ 7 loại; các câu còn lại phân bổ cho single_choice, multiple_choice hoặc true_false.',
+    'Mỗi câu phải có explanation ngắn gọn, rõ ràng và dựa trên kiến thức nguồn.',
+    'topic_id phải trùng với một ID được cung cấp; mỗi câu gắn đúng đề mục kiến thức.',
+    'Không tạo hình ảnh, không sử dụng HTML, không tạo câu hỏi thiếu dữ kiện hoặc có đáp án mơ hồ.',
+    'Công thức khoa học và biểu thức toán học phải viết bằng LaTeX, đặt trong cặp dấu $...$.',
+    'MẪU CẤU TRÚC interaction:',
+    'single_choice: {"type":"single_choice","options":[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."}],"answer":{"correct":["B"]}}',
+    'multiple_choice: {"type":"multiple_choice","options":[{"id":"A","text":"..."},{"id":"B","text":"..."},{"id":"C","text":"..."},{"id":"D","text":"..."}],"answer":{"correct":["A","C"]},"grading":{"mode":"exact"}}',
+    'true_false: {"type":"true_false","statements":[{"id":"a","text":"...","correct":true},{"id":"b","text":"...","correct":false},{"id":"c","text":"...","correct":true},{"id":"d","text":"...","correct":false}]}',
+    'number: {"type":"number","answer":{"value":15,"tolerance":0},"unit":"","grading":{"unit_required":false}}',
+    'fill_blank: {"type":"fill_blank","text":"...{{BLANK1}}...{{BLANK2}}...","blanks":[{"id":"BLANK1","accepted_answers":["..."],"case_sensitive":false,"trim":true},{"id":"BLANK2","accepted_answers":["..."],"case_sensitive":false,"trim":true}]}',
+    'ordering dạng sắp xếp thứ tự: {"type":"ordering","items":[{"id":"I1","text":"..."},{"id":"I2","text":"..."},{"id":"I3","text":"..."}],"answer":{"correct_order":["I2","I1","I3"]}}',
+    'ordering dạng kéo thả điền vào đoạn văn: {"type":"ordering","mode":"drag_drop_fill","passage":"...{{1}}...{{2}}...{{3}}...{{4}}...","items":[{"id":"1","text":"..."},{"id":"2","text":"..."},{"id":"3","text":"..."},{"id":"4","text":"..."}],"answer":{"correct_order":["1","2","3","4"]}}',
+    'matching dạng ghép một-một: {"type":"matching","group_a":[{"id":"A1","text":"..."},{"id":"A2","text":"..."}],"group_b":[{"id":"B1","text":"..."},{"id":"B2","text":"..."}],"answer":{"pairs":[{"a":"A1","b":"B2"},{"a":"A2","b":"B1"}]}}',
+    'matching dạng nhiều-một: {"type":"matching","group_a":[{"id":"a1","text":"..."},{"id":"a2","text":"..."},{"id":"a3","text":"..."}],"group_b":[{"id":"b1","text":"..."},{"id":"b2","text":"..."}],"answer":{"pairs":[{"a":"a1","b":"b2"},{"a":"a2","b":"b2"},{"a":"a3","b":"b1"}]},"matching_mode":"many_to_one"}',
+    'Các ID của options, items, group_a và group_b phải duy nhất trong từng danh sách. Không để lộ đáp án trong question_text hoặc nội dung lựa chọn.',
+    'single_choice phải có đúng 4 lựa chọn và đúng 1 đáp án đúng.',
+    'multiple_choice phải có từ 4 đến 6 lựa chọn và ít nhất 1 đáp án đúng.',
+    'true_false phải có từ 3 đến 5 mệnh đề.',
+    'number phải có answer.value và tolerance là kiểu số.',
+    'fill_blank có từ 1 đến 4 chỗ trống (nếu chỉ có 1 câu đơn thì không quá 2 ô trống), các blank phải có tác dụng kiểm tra kiến thức thay vì chỉ đặt hình thức do tạo ngẫu nhiên. Hãy bắt chước chính xác mẫu fill_blank ở trên: trong interaction.text chỉ sử dụng marker dạng {{BLANK1}}, {{BLANK2}}, {{BLANK3}}, {{BLANK4}}. Mỗi phần tử blanks phải có accepted_answers là mảng chứa ít nhất một đáp án. interaction.text giữ nguyên câu văn và vị trí chỗ trống; question_text có thể chứa từ gợi ý trong ngoặc như (go), (walk), còn interaction.text thay vị trí cần điền bằng marker tương ứng.',
+    'ordering phải có ít nhất 3 items; correct_order phải chứa đầy đủ ID của items theo thứ tự đúng.',
+    'matching phải có group_a, group_b và pairs; mỗi phần tử group_a phải được ghép trong pairs. Với matching_mode là many_to_one, một phần tử group_b có thể được ghép với nhiều phần tử group_a.',
+    'Đảm bảo JSON đúng cú pháp: dùng dấu nháy kép cho key và chuỗi; không có dấu phẩy thừa; không thêm nhận xét ngoài JSON.'
   ].join('\n');
 
-  const userPrompt = [
-    'Hãy tạo đúng ' + count + ' câu hỏi.',
-    'Các topic_id được phép: ' + JSON.stringify(sectionIds),
-    //'NỘI DUNG KIẾN THỨC:', knowledgeText,
-    'DANH SÁCH CHỦ ĐỀ VÀ ĐỀ MỤC ĐỊNH HƯỚNG:',
-knowledgeText,
-'YÊU CẦU: Dựa vào các tiêu đề trên để xác định phạm vi kiến thức. Chủ động vận dụng kiến thức liên quan để mở rộng nội dung và tạo câu hỏi đa dạng. Không giới hạn câu hỏi chỉ trong những thông tin được cung cấp từ tiêu đề.',
-    (skipQuestionBank ? 'CHẾ ĐỘ TEST: Không sử dụng ngân hàng câu hỏi.' : 'CÂU NGÂN HÀNG ĐÃ CÓ (chỉ tham khảo để tránh trùng):'),
-    (skipQuestionBank ? '' : JSON.stringify(bankSamples)),
 
-    
-    'Hãy trả về JSON với questions là mảng câu hỏi.'
+  const userPrompt = keywordMode
+    ? [
+        'Hãy tạo đúng ' + count + ' câu hỏi.',
+        'TÊN BÀI HỌC: ' + topicName,
+        'TỪ KHÓA / TRỌNG TÂM: ' + keyword,
+        'Được phép sử dụng kiến thức phổ thông bên ngoài dữ liệu bài học để làm rõ và mở rộng hợp lý nội dung từ khóa.',
+        'Mọi câu hỏi phải tập trung trực tiếp vào từ khóa trong bối cảnh tên bài học; không hỏi lan man sang phần khác.',
+        'Các topic_id được phép: ' + JSON.stringify(sectionIds),
+        'Hãy trả về JSON với questions là mảng câu hỏi.'
+      ].join('\n\n')
+    : [
+        'Hãy tạo đúng ' + count + ' câu hỏi.',
+        'Các topic_id được phép: ' + JSON.stringify(sectionIds),
+        //'NỘI DUNG KIẾN THỨC:', knowledgeText,
+        'DANH SÁCH CHỦ ĐỀ VÀ ĐỀ MỤC ĐỊNH HƯỚNG:',
+        knowledgeText,
+        'YÊU CẦU: Dựa vào các tiêu đề trên để xác định phạm vi kiến thức. Chủ động vận dụng kiến thức liên quan để mở rộng nội dung và tạo câu hỏi đa dạng. Không giới hạn câu hỏi chỉ trong những thông tin được cung cấp từ tiêu đề.',
+        (skipQuestionBank ? 'CHẾ ĐỘ TEST: Không sử dụng ngân hàng câu hỏi.' : 'CÂU NGÂN HÀNG ĐÃ CÓ (chỉ tham khảo để tránh trùng):'),
+        (skipQuestionBank ? '' : JSON.stringify(bankSamples)),
+        'Hãy trả về JSON với questions là mảng câu hỏi.'
   ].join('\n\n');
 
   const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
@@ -1182,7 +1212,7 @@ function analyzeExamDescription_(description) {
   const systemPrompt = [
     'Bạn là trợ lý phân tích yêu cầu tạo đề kiểm tra cho hệ thống tự học.',
     'Nhiệm vụ duy nhất: phân tích mô tả người dùng và chuẩn hóa thành Exam Specification.',
-    'Không tạo câu hỏi thi ở bước này.',
+    'Khi có từ khóa, mọi câu hỏi phải bám sát từ khóa và tên bài học; không mở rộng sang chủ đề không liên quan.',
     'Không tự bịa dữ kiện mà người dùng chưa nêu.',
     'Thông tin chưa xác định phải để null, mảng tương ứng để rỗng, hoặc ghi vào missingInfo.',
     'Mọi suy luận hợp lý phải được ghi rõ trong assumptions, không giả mạo thành yêu cầu gốc.',

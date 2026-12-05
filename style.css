@@ -780,3 +780,72 @@ body {
     background: var(--primary-light, #e5f0ff);
     border-style: solid;
 }
+
+/* Trạng thái nút bị khóa khi đang chuẩn bị câu hỏi */
+.btn:disabled,
+.btn[disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    filter: grayscale(25%);
+    box-shadow: none;
+}
+
+.btn:disabled:hover,
+.btn[disabled]:hover {
+    filter: grayscale(25%);
+}
+.practice-review-locked {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.practice-review-locked :disabled {
+    cursor: default !important;
+}
+.practice-review-feedback {
+    margin-top: 16px;
+    padding: 14px;
+    border: 1px solid var(--border-color, #cbd5e1);
+    border-radius: 10px;
+    background: var(--surface-secondary, #f8fafc);
+}
+.practice-review-feedback h4 { margin: 0 0 10px; }
+.practice-review-answer-row {
+    margin-top: 8px;
+    padding: 10px;
+    border-radius: 8px;
+    background: #fff;
+    border-left: 4px solid #94a3b8;
+}
+.practice-review-answer-row.is-correct { border-left-color: #16a34a; }
+.practice-review-answer-row.is-wrong { border-left-color: #dc2626; }
+.practice-review-explanation {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color, #cbd5e1);
+}
+
+.practice-keyword-field {
+    display: block;
+    width: 100%;
+    max-width: none;
+    box-sizing: border-box;
+    margin: 16px 0;
+    grid-column: 1 / -1;
+    align-self: stretch;
+}
+
+.practice-keyword-field label {
+    display: block;
+    width: 100%;
+    margin-bottom: 8px;
+}
+
+.practice-keyword-field input {
+    display: block;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    box-sizing: border-box;
+}

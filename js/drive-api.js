@@ -228,12 +228,18 @@ export async function fetchTopicQuestions(topicId) {
     };
 }
 
-export async function generateAIPracticeQuestions(topicId, sectionIds, count = 10) {
+export async function generateAIPracticeQuestions(topicId, sectionIds, count = 10, options = {}) {
     return jsonpRequest({
         action: "generatePracticeQuestions",
         topic_id: topicId,
         section_ids: JSON.stringify(sectionIds || []),
-        count: String(count)
+        count: String(count),
+        topic_name: String(options.topicName || ""),
+        keyword: String(options.keyword || "")
     }, 180000);
 }
+
+
+
+
 

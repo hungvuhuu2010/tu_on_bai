@@ -251,7 +251,16 @@
                         <button type="button" class="btn btn-secondary btn-sm" data-practice-scope-select-all>Chọn tất cả</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-practice-scope-clear>Bỏ chọn tất cả</button>
                     </div>
-                    <div id="practice-scope-list" class="practice-scope-list"></div>
+                    <div class="practice-keyword-field">
+						<input
+							type="text"
+							id="practice-keyword"
+							maxlength="250"
+							placeholder="Nhập từ khóa để AI tập trung tạo câu hỏi đúng nội dung bạn muốn ôn liên quan đến nội dung bài học"
+							autocomplete="off">
+					</div>
+
+					<div id="practice-scope-list" class="practice-scope-list"></div>
                     <p id="practice-scope-summary" class="practice-scope-summary"></p>
 					<div class="practice-question-count">
 						<label for="practice-question-count">Số câu hỏi muốn luyện:</label>
