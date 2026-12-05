@@ -1030,7 +1030,7 @@ function renderQuestionBody(question, interaction, answer) {
                     ${displayItems.map(item => {
                         const id = String(item.id);
                         const isUsed = usedIds.includes(id);
-                        return `<button type="button" class="ordering-draggable-item ${isUsed ? "used" : ""}" draggable="${isUsed ? "false" : "true"}" data-order-drag-item="${esc(id)}" ${isUsed ? "disabled" : ""}>${esc(item.text)}</button>`;
+						return `<button type="button" class="ordering-draggable-item ${isUsed ? "used" : ""}" draggable="false" data-order-drag-item="${esc(id)}" ${isUsed ? "disabled" : ""}>${esc(item.text)}</button>`;
                     }).join("")}
                 </div>
                 <button type="button" class="btn btn-secondary ordering-reset" data-order-fill-reset>Làm lại</button>
@@ -2360,47 +2360,127 @@ document.addEventListener("click", event => {
     }
 });
 
-// Ordering drag-drop fill: kéo item vào ô trống trong đoạn văn
-let orderingDragItemId = null;
+// Ordering drag-drop fill: Pointer Events cho chuột, cảm ứng và bút
+const orderingPointerDrag = {
+    pointerId: null,
+    itemId: null,
+    sourceElement: null,
+    startX: 0,
+    startY: 0,
+    dragging: false,
+    currentSlot: null
+};
 
-document.addEventListener("dragstart", event => {
+function clearOrderingPointerDrag() {
+    if (orderingPointerDrag.sourceElement) {
+        orderingPointerDrag.sourceElement.classList.remove("is-dragging");
+    }
+    if (orderingPointerDrag.currentSlot) {
+        orderingPointerDrag.currentSlot.classList.remove("is-drop-target");
+    }
+
+    orderingPointerDrag.pointerId = null;
+    orderingPointerDrag.itemId = null;
+    orderingPointerDrag.sourceElement = null;
+    orderingPointerDrag.startX = 0;
+    orderingPointerDrag.startY = 0;
+    orderingPointerDrag.dragging = false;
+    orderingPointerDrag.currentSlot = null;
+}
+
+function getOrderingDropSlotAt(x, y) {
+    const element = document.elementFromPoint(x, y);
+    return element ? element.closest("[data-order-slot]") : null;
+}
+
+document.addEventListener("pointerdown", event => {
+    if (event.button !== undefined && event.button !== 0) return;
+
     const item = event.target.closest("[data-order-drag-item]");
     if (!item || item.disabled) return;
-    orderingDragItemId = item.dataset.orderDragItem;
-    if (event.dataTransfer) {
-        event.dataTransfer.setData("text/plain", orderingDragItemId);
-        event.dataTransfer.effectAllowed = "move";
-    }
-});
 
-document.addEventListener("dragover", event => {
-    if (event.target.closest("[data-order-slot]")) event.preventDefault();
-});
-
-document.addEventListener("drop", event => {
-    const slot = event.target.closest("[data-order-slot]");
-    if (!slot) return;
-    event.preventDefault();
     const question = (state.practiceQuestions || [])[state.practiceQuestionIndex];
     if (!question) return;
     const interaction = getQuestionInteraction(question);
-    if (interaction.mode !== "drag_drop_fill") return;
+    if (interaction.type !== "ordering" || interaction.mode !== "drag_drop_fill") return;
 
-    const answer = getPracticeAnswer(question);
-    answer.slots = answer.slots || {};
-    const slotId = slot.dataset.orderSlot;
-    const draggedId = event.dataTransfer?.getData("text/plain") || orderingDragItemId;
-    if (!draggedId) return;
+    clearOrderingPointerDrag();
 
-    // Nếu item đang nằm ở một ô khác, chuyển item đó về ngân hàng.
-    Object.keys(answer.slots).forEach(key => {
-        if (String(answer.slots[key]) === String(draggedId)) delete answer.slots[key];
-    });
-    answer.slots[slotId] = String(draggedId);
-    orderingDragItemId = null;
-    renderPracticeQuestion();
+    orderingPointerDrag.pointerId = event.pointerId;
+    orderingPointerDrag.itemId = item.dataset.orderDragItem;
+    orderingPointerDrag.sourceElement = item;
+    orderingPointerDrag.startX = event.clientX;
+    orderingPointerDrag.startY = event.clientY;
+
+    // Giữ chuỗi sự kiện pointer tiếp tục chạy khi ngón tay/chuột rời khỏi nút.
+    try {
+        item.setPointerCapture(event.pointerId);
+    } catch (error) {
+        // Một số trình duyệt có thể không cho capture trong tình huống đặc biệt.
+    }
+
+    event.preventDefault();
 });
 
+document.addEventListener("pointermove", event => {
+    if (orderingPointerDrag.pointerId !== event.pointerId) return;
+
+    const deltaX = event.clientX - orderingPointerDrag.startX;
+    const deltaY = event.clientY - orderingPointerDrag.startY;
+
+    // Chỉ bắt đầu kéo sau khi di chuyển đủ xa, tránh nhận nhầm thao tác chạm nhẹ.
+    if (!orderingPointerDrag.dragging && Math.hypot(deltaX, deltaY) >= 6) {
+        orderingPointerDrag.dragging = true;
+        orderingPointerDrag.sourceElement?.classList.add("is-dragging");
+    }
+
+    if (!orderingPointerDrag.dragging) return;
+    event.preventDefault();
+
+    const slot = getOrderingDropSlotAt(event.clientX, event.clientY);
+    if (slot !== orderingPointerDrag.currentSlot) {
+        orderingPointerDrag.currentSlot?.classList.remove("is-drop-target");
+        orderingPointerDrag.currentSlot = slot;
+        orderingPointerDrag.currentSlot?.classList.add("is-drop-target");
+    }
+});
+
+document.addEventListener("pointerup", event => {
+    if (orderingPointerDrag.pointerId !== event.pointerId) return;
+
+    const wasDragging = orderingPointerDrag.dragging;
+    const itemId = orderingPointerDrag.itemId;
+    const slot = wasDragging ? getOrderingDropSlotAt(event.clientX, event.clientY) : null;
+
+    // Lưu ID trước khi dọn trạng thái kéo.
+    if (wasDragging && slot && itemId) {
+        const question = (state.practiceQuestions || [])[state.practiceQuestionIndex];
+        if (question) {
+            const interaction = getQuestionInteraction(question);
+            if (interaction.type === "ordering" && interaction.mode === "drag_drop_fill") {
+                const answer = getPracticeAnswer(question);
+                answer.slots = answer.slots || {};
+
+                Object.keys(answer.slots).forEach(key => {
+                    if (String(answer.slots[key]) === String(itemId)) delete answer.slots[key];
+                });
+
+                answer.slots[slot.dataset.orderSlot] = String(itemId);
+            }
+        }
+    }
+
+    clearOrderingPointerDrag();
+    if (wasDragging && slot) renderPracticeQuestion();
+});
+
+document.addEventListener("pointercancel", event => {
+    if (orderingPointerDrag.pointerId === event.pointerId) {
+        clearOrderingPointerDrag();
+    }
+});
+
+// Bỏ đáp án khỏi ô hoặc làm lại toàn bộ câu.
 document.addEventListener("click", event => {
     const remove = event.target.closest("[data-order-slot-remove]");
     const reset = event.target.closest("[data-order-fill-reset]");
@@ -2408,6 +2488,10 @@ document.addEventListener("click", event => {
 
     const question = (state.practiceQuestions || [])[state.practiceQuestionIndex];
     if (!question) return;
+
+    const interaction = getQuestionInteraction(question);
+    if (interaction.type !== "ordering" || interaction.mode !== "drag_drop_fill") return;
+
     const answer = getPracticeAnswer(question);
     if (reset) {
         answer.slots = {};
@@ -2415,5 +2499,7 @@ document.addEventListener("click", event => {
         answer.slots = answer.slots || {};
         delete answer.slots[remove.dataset.orderSlotRemove];
     }
+
     renderPracticeQuestion();
 });
+
