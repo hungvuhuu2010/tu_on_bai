@@ -761,3 +761,22 @@ body {
         background: var(--card-bg, #fff);
         color: inherit;
     }
+
+.ordering-draggable-item {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.ordering-draggable-item.is-dragging {
+    opacity: 0.55;
+    transform: scale(0.97);
+    cursor: grabbing;
+}
+
+.ordering-drop-slot.is-drop-target {
+    border-color: var(--primary-color, #2563eb);
+    background: var(--primary-light, #e5f0ff);
+    border-style: solid;
+}
