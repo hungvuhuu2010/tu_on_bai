@@ -4,7 +4,7 @@
  * Endpoint đã triển khai của người dùng được cấu hình sẵn bên dưới.
  */
 
-const API_URL = "https://script.google.com/macros/s/AKfycbwxVanbJMyMNGFvNkE1tMb-UW-KQJ92sww4TzgMpxsqymYTVAhCepGtUIexhgCAwl0T/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbz-jECzL6SgAHgAszxhiTrtbWKFT2vcXDD_kO9VosokC9G_AO_e25bLCIHZFHibtVYW/exec";
 
 function jsonpRequest(params, timeoutMs = 30000) {
     return new Promise((resolve, reject) => {
@@ -247,7 +247,8 @@ export async function generateAIPracticeQuestions(topicId, sectionIds, count = 1
         section_ids: JSON.stringify(sectionIds || []),
         count: String(count),
         topic_name: String(options.topicName || ""),
-        keyword: String(options.keyword || "")
+        keyword: String(options.keyword || ""),
+		allow_external_knowledge: options.allowExternalKnowledge === true ? "true" : "false"
     };
 
     console.groupCollapsed("[DRIVE API] generatePracticeQuestions - Dữ liệu gửi lên");

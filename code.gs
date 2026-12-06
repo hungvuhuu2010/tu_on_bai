@@ -40,13 +40,16 @@
     };
 
     function doGet(e) {
+      
       const callback = e && e.parameter ? e.parameter.callback : '';
 
       try {
         const action = (e && e.parameter && e.parameter.action) || 'health';
-        //KIỂM TRA HÀM CÓ ĐƯỢC GỌI
-        console.log("[APP SCRIPT] doGet nhận action:", action);
-        console.log("[APP SCRIPT] request parameters:", JSON.stringify(e.parameter));
+        console.log('[APP SCRIPT] doGet nhận action:', action);
+        console.log('[APP SCRIPT] request parameters:', JSON.stringify(e && e.parameter ? e.parameter : {}));
+
+
+        
         
         let data;
 
@@ -944,7 +947,7 @@ function getQuestionCounts_(topicId) {
 
 function generatePracticeQuestions_(topicId, rawSectionIds, rawCount, skipQuestionBank, rawTopicName, rawKeyword){
   // xem tham số nhận được
-  console.groupCollapsed("[APP SCRIPT] generatePracticeQuestions_ - Tham số nhận được");
+  console.log("[APP SCRIPT] generatePracticeQuestions_ - Tham số nhận được");
   console.log("topicId:", topicId);
   console.log("rawSectionIds:", rawSectionIds);
   console.log("rawCount:", rawCount);
@@ -2006,3 +2009,6 @@ function testGeneratePracticeQuestionsNoBank() {
   Logger.log('result=' + JSON.stringify(result));
 }
 
+function testDoget(){
+  doGet('getSubjects')
+}

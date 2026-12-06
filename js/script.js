@@ -32,9 +32,12 @@ const state = {
 
     practiceQuestionIndex: 0,
     practiceAnswers: {},
+	practiceReviewMode: false,
+	practiceGrading: null,
 	practiceQuestions: [],
     practiceSelectedTopicIds: [],
     practicePendingMode: null,
+	
 	practiceDisplayOrders: {},
 	historyReturnPage: "subjects",
 
@@ -1484,6 +1487,21 @@ function closePracticeScope() {
     state.practicePendingMode = null;
 }
 
+function resetPracticeSessionState({ clearQuestions = true } = {}) {
+    state.practiceQuestionIndex = 0;
+    state.practiceAnswers = {};
+    state.practiceReviewMode = false;
+    state.practiceGrading = null;
+    state.practiceDisplayOrders = {};
+
+    if (clearQuestions) state.practiceQuestions = [];
+
+    const root = document.getElementById("question-render-root");
+    if (root) {
+        root.innerHTML = '<div class="empty-state">Khung hiển thị câu hỏi sẽ được khởi tạo tại đây.</div>';
+    }
+}
+
 
 async function startPractice(mode) {
     const sections = getPracticeSections();
@@ -1491,7 +1509,9 @@ async function startPractice(mode) {
     const message = document.getElementById("mode-message");
     const countSelect = document.getElementById("practice-question-count");
     const keyword = String(document.getElementById("practice-keyword")?.value || "").trim();
-    const requestedCount = Number(countSelect?.value || state.practiceQuestionCount || 10);
+    const allowExternalKnowledge = document.getElementById("practice-allow-external-knowledge")?.checked === true;
+
+	const requestedCount = Number(countSelect?.value || state.practiceQuestionCount || 10);
     const label = mode === "practice"
         ? `Luyện tập ${requestedCount} câu`
         : `Thử thách ${requestedCount} câu`;
@@ -1551,7 +1571,7 @@ async function startPractice(mode) {
                 topicId,
                 keyword ? [] : Array.from(selectedIds),
                 requestedCount,
-                { topicName, keyword }
+                { topicName, keyword, allowExternalKnowledge }
             );
             const generated = Array.isArray(result?.questions) ? result.questions : [];
             aiStats = {
@@ -1580,6 +1600,7 @@ async function startPractice(mode) {
         return;
     }
 
+	resetPracticeSessionState({ clearQuestions: false });
     state.practiceMode = mode;
     state.practiceQuestionCount = requestedCount;
     state.practiceQuestions = shufflePracticeItems(practiceQuestions).slice(0, requestedCount);
@@ -1694,6 +1715,10 @@ document.addEventListener("click", async event => {
         const target = goButton.dataset.go;
         if (target === "topics" && !state.currentSubject) return;
         if (target === "lesson" && !state.currentTopicData) return;
+		if (target === "practice" && pages.questionRender?.classList.contains("active")) {
+			resetPracticeSessionState({ clearQuestions: true });
+		}
+
         navigate(target);
         return;
     }
