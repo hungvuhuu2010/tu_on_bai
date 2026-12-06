@@ -44,6 +44,10 @@
 
       try {
         const action = (e && e.parameter && e.parameter.action) || 'health';
+        //KIỂM TRA HÀM CÓ ĐƯỢC GỌI
+        console.log("[APP SCRIPT] doGet nhận action:", action);
+        console.log("[APP SCRIPT] request parameters:", JSON.stringify(e.parameter));
+        
         let data;
 
         switch (action) {
@@ -938,7 +942,18 @@ function getQuestionCounts_(topicId) {
   return counts;
 }
 
-function generatePracticeQuestions_(topicId, rawSectionIds, rawCount, skipQuestionBank, rawTopicName, rawKeyword) {
+function generatePracticeQuestions_(topicId, rawSectionIds, rawCount, skipQuestionBank, rawTopicName, rawKeyword){
+  // xem tham số nhận được
+  console.groupCollapsed("[APP SCRIPT] generatePracticeQuestions_ - Tham số nhận được");
+  console.log("topicId:", topicId);
+  console.log("rawSectionIds:", rawSectionIds);
+  console.log("rawCount:", rawCount);
+  console.log("skipQuestionBank:", skipQuestionBank);
+  console.log("rawTopicName:", rawTopicName);
+  console.log("rawKeyword:", rawKeyword);
+  console.groupEnd();
+
+
   const startedAt = Date.now();
   topicId = String(topicId || '').trim();
   if (!topicId) throw new Error('Thiếu topic_id khi tạo câu hỏi AI.');

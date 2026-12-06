@@ -1184,36 +1184,7 @@ function renderPracticeQuestion() {
     const question = questions[index];
     const interaction = getQuestionInteraction(question);
 	
-	if (String(interaction.type || question.type || question.question_type || "") === "fill_blank") {
-        console.groupCollapsed(
-            `[FILL_BLANK DEBUG] Câu ${index + 1} - ${question.question_id || question.id || "không có ID"}`
-        );
-
-        console.log("QUESTION OBJECT:", question);
-
-        try {
-            console.log("QUESTION JSON:", JSON.stringify(question, null, 2));
-        } catch (error) {
-            console.error("Không stringify được QUESTION:", error);
-        }
-
-        console.log("INTERACTION RAW:", question.interaction
-            ?? question.interaction_json
-            ?? question.interactionJson
-            ?? null);
-
-        console.log("INTERACTION PARSED:", interaction);
-        console.log("interaction.text:", interaction.text);
-        console.log("question.question_text:", question.question_text);
-        console.log("interaction.blanks:", interaction.blanks);
-
-        console.groupEnd();
-    }
-
-
-	
-	
-    const answer = getPracticeAnswer(question);
+	const answer = getPracticeAnswer(question);
 	const reviewMode = state.practiceReviewMode === true;
 
     const typeLabel = interaction.type || question.type || question.question_type || "Câu hỏi";
@@ -2187,7 +2158,7 @@ async function historyLoadData(force = false) {
             historyRenderOverview();
             historyRenderResults();
             const hint = document.querySelector(".history-filter-hint");
-            if (hint) hint.textContent = "Dữ liệu được đọc trực tiếp từ nhật ký IndexedDB trên thiết bị này.";
+            //if (hint) hint.textContent = "Dữ liệu được đọc trực tiếp từ nhật ký IndexedDB trên thiết bị này.";
         } catch (error) {
             console.error("Không tải được lịch sử luyện tập:", error);
             if (body) body.innerHTML = `<tr><td colspan="6"><div class="history-empty-state"><strong>Không đọc được lịch sử</strong><p>${historyEscape(error.message || "Lỗi IndexedDB")}</p></div></td></tr>`;

@@ -4,7 +4,7 @@
  * Endpoint đã triển khai của người dùng được cấu hình sẵn bên dưới.
  */
 
-const API_URL = "https://script.google.com/macros/s/AKfycbyw55TYo6TPMPkMXR2iBROv6TGQ19iTLfLW0GkVayuwOaaYF7Zy5gJwbQNvN8Q6iXLM/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbwxVanbJMyMNGFvNkE1tMb-UW-KQJ92sww4TzgMpxsqymYTVAhCepGtUIexhgCAwl0T/exec";
 
 function jsonpRequest(params, timeoutMs = 30000) {
     return new Promise((resolve, reject) => {
@@ -228,6 +228,7 @@ export async function fetchTopicQuestions(topicId) {
     };
 }
 
+/*
 export async function generateAIPracticeQuestions(topicId, sectionIds, count = 10, options = {}) {
     return jsonpRequest({
         action: "generatePracticeQuestions",
@@ -237,6 +238,25 @@ export async function generateAIPracticeQuestions(topicId, sectionIds, count = 1
         topic_name: String(options.topicName || ""),
         keyword: String(options.keyword || "")
     }, 180000);
+}
+*/
+export async function generateAIPracticeQuestions(topicId, sectionIds, count = 10, options = {}) {
+    const params = {
+        action: "generatePracticeQuestions",
+        topic_id: topicId,
+        section_ids: JSON.stringify(sectionIds || []),
+        count: String(count),
+        topic_name: String(options.topicName || ""),
+        keyword: String(options.keyword || "")
+    };
+
+    console.groupCollapsed("[DRIVE API] generatePracticeQuestions - Dữ liệu gửi lên");
+    console.log("Tham số request:", params);
+    console.log("section_ids sau khi parse:", sectionIds || []);
+    console.log("options:", options);
+    console.groupEnd();
+
+    return jsonpRequest(params, 180000);
 }
 
 
