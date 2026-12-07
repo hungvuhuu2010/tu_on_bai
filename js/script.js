@@ -39,6 +39,10 @@ const state = {
     practicePendingMode: null,
 	
 	practiceDisplayOrders: {},
+	practiceSessionId: null,
+    practiceSnapshotUpdatedAt: 0,
+
+
 	historyReturnPage: "subjects",
 
 
@@ -70,6 +74,140 @@ function navigate(pageName) {
     window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+
+const PRACTICE_SESSION_CACHE_KEY = "practice:active-session";
+const PRACTICE_SYNC_CHANNEL_NAME = "TU_ON_BAI_PRACTICE_SYNC";
+let practiceSnapshotSaveQueue = Promise.resolve();
+const practiceSyncChannel = typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel(PRACTICE_SYNC_CHANNEL_NAME)
+    : null;
+
+function buildPracticeSnapshot() {
+    if (!state.practiceQuestions?.length || !state.practiceSessionId) return null;
+
+    const now = Date.now();
+    return {
+        schemaVersion: 1,
+        sessionId: state.practiceSessionId,
+        status: "in_progress",
+        revision: now,
+        updatedAt: now,
+        startedAt: state.practiceStartedAt || now,
+
+        subject: state.currentSubject ? { ...state.currentSubject } : null,
+        topic: state.currentTopic ? { ...state.currentTopic } : null,
+        mode: state.practiceMode || "practice",
+        questionCount: state.practiceQuestionCount || state.practiceQuestions.length,
+
+        questions: state.practiceQuestions,
+        questionIndex: Number(state.practiceQuestionIndex) || 0,
+        answers: state.practiceAnswers || {},
+        displayOrders: state.practiceDisplayOrders || {},
+        selectedTopicIds: state.practiceSelectedTopicIds || [],
+
+        reviewMode: state.practiceReviewMode === true,
+        grading: state.practiceGrading || null,
+
+        title: document.getElementById("question-render-title")?.textContent || "",
+        subtitle: document.getElementById("question-render-subtitle")?.textContent || ""
+    };
+}
+
+async function persistPracticeSnapshot({ broadcast = true } = {}) {
+    const snapshot = buildPracticeSnapshot();
+    if (!snapshot) return false;
+
+    state.practiceSnapshotUpdatedAt = snapshot.updatedAt;
+
+    practiceSnapshotSaveQueue = practiceSnapshotSaveQueue
+        .catch(() => {})
+        .then(() => CacheManager.set(PRACTICE_SESSION_CACHE_KEY, snapshot, 0));
+
+    try {
+        await practiceSnapshotSaveQueue;
+
+        if (broadcast && practiceSyncChannel) {
+            practiceSyncChannel.postMessage({
+                type: "practice-snapshot-updated",
+                snapshot
+            });
+        }
+        return true;
+    } catch (error) {
+        console.error("Khong the luu phien luyen tap:", error);
+        return false;
+    }
+}
+
+function applyPracticeSnapshot(snapshot, { broadcast = false } = {}) {
+    if (!snapshot || snapshot.schemaVersion !== 1 || snapshot.status !== "in_progress") {
+        return false;
+    }
+
+    if (!Array.isArray(snapshot.questions) || !snapshot.questions.length) return false;
+
+    state.practiceSessionId = snapshot.sessionId;
+    state.practiceSnapshotUpdatedAt = Number(snapshot.updatedAt || snapshot.revision || 0);
+    state.practiceStartedAt = Number(snapshot.startedAt || Date.now());
+
+    state.currentSubject = snapshot.subject || null;
+    state.currentTopic = snapshot.topic || null;
+    state.practiceMode = snapshot.mode || "practice";
+    state.practiceQuestionCount = Number(snapshot.questionCount || snapshot.questions.length);
+    state.practiceQuestions = snapshot.questions;
+    state.practiceQuestionIndex = Math.max(
+        0,
+        Math.min(Number(snapshot.questionIndex) || 0, snapshot.questions.length - 1)
+    );
+    state.practiceAnswers = snapshot.answers || {};
+    state.practiceDisplayOrders = snapshot.displayOrders || {};
+    state.practiceSelectedTopicIds = snapshot.selectedTopicIds || [];
+    state.practiceReviewMode = snapshot.reviewMode === true;
+    state.practiceGrading = snapshot.grading || null;
+
+    const title = document.getElementById("question-render-title");
+    const subtitle = document.getElementById("question-render-subtitle");
+    const root = document.getElementById("question-render-root");
+
+    if (title && snapshot.title) title.textContent = snapshot.title;
+    if (subtitle) subtitle.textContent = snapshot.subtitle || "";
+    if (root) root.dataset.theme = state.currentSubject?.subject_id || "default";
+
+    renderPracticeQuestion();
+    navigate("questionRender");
+
+    if (broadcast && practiceSyncChannel) {
+        practiceSyncChannel.postMessage({
+            type: "practice-snapshot-updated",
+            snapshot
+        });
+    }
+
+    return true;
+}
+
+if (practiceSyncChannel) {
+    practiceSyncChannel.addEventListener("message", event => {
+        const message = event.data;
+        if (message?.type !== "practice-snapshot-updated" || !message.snapshot) return;
+
+        const incoming = message.snapshot;
+        if (incoming.status !== "in_progress") return;
+        if (state.practiceSessionId && incoming.sessionId !== state.practiceSessionId) return;
+
+        const incomingUpdatedAt = Number(incoming.updatedAt || incoming.revision || 0);
+        if (incomingUpdatedAt <= Number(state.practiceSnapshotUpdatedAt || 0)) return;
+
+        // Chi cap nhat tab dang o man hinh lam bai; tab dang o trang khac
+        // se tiep nhan snapshot khi mo lai man hinh lam bai.
+        if (pages.questionRender?.classList.contains("active")) {
+            applyPracticeSnapshot(incoming, { broadcast: false });
+        } else {
+            state.practiceSnapshotUpdatedAt = incomingUpdatedAt;
+            state.practiceSessionId = incoming.sessionId;
+        }
+    });
+}
 
 
 const STUDY_PROGRESS_KEY = "webapp_tu_on_bai_progress_v1";
@@ -1245,6 +1383,7 @@ function renderPracticeQuestion() {
 			answer.selectedA = String(id);
 		}
 		renderPracticeQuestion();
+		persistPracticeSnapshot();
 	}
 
 
@@ -1273,8 +1412,7 @@ function renderPracticeQuestion() {
 		answer.pairs[selectedA] = String(id);
 		answer.selectedA = "";
 		renderPracticeQuestion();
-
-
+		persistPracticeSnapshot();
 	}
 
 
@@ -1343,6 +1481,7 @@ function savePracticeInput(target) {
         answer.values[target.dataset.blankId] = target.value;
     }
     renderPracticeQuestion();
+	persistPracticeSnapshot();
 }
 
 
@@ -1358,6 +1497,7 @@ function movePracticeOrder(direction, index) {
     [order[index], order[target]] = [order[target], order[index]];
     answer.order = order;
     renderPracticeQuestion();
+	persistPracticeSnapshot();
 }
 
 
@@ -1504,7 +1644,96 @@ function resetPracticeSessionState({ clearQuestions = true } = {}) {
 
 
 async function startPractice(mode) {
-    const sections = getPracticeSections();
+    // Trước khi tạo bài mới, kiểm tra xem còn phiên luyện tập chưa hoàn thành không.
+    let activeSnapshot = null;
+    try {
+        activeSnapshot = await CacheManager.get(PRACTICE_SESSION_CACHE_KEY);
+    } catch (error) {
+        console.warn("Không thể kiểm tra phiên luyện tập đang lưu:", error);
+    }
+
+    if (
+        activeSnapshot?.status === "in_progress" &&
+        activeSnapshot?.schemaVersion === 1 &&
+        Array.isArray(activeSnapshot.questions) &&
+        activeSnapshot.questions.length > 0
+    ) {
+        const shouldContinue = window.confirm(
+            "Bạn đang có một phiên luyện tập chưa hoàn thành.\n\n" +
+            "Chọn OK để TIẾP TỤC phiên cũ.\n" +
+            "Chọn Hủy để CHẤM ĐIỂM và kết thúc phiên cũ, sau đó tạo bài mới."
+        );
+
+        if (shouldContinue) {
+            // Khôi phục nguyên trạng phiên cũ; không tạo bộ câu hỏi mới.
+            applyPracticeSnapshot(activeSnapshot, { broadcast: false });
+            return;
+        }
+
+        // Lưu tạm trạng thái màn hình/bài mới mà học sinh đang chọn.
+        const previousPage = Object.keys(pages).find(name =>
+            pages[name]?.classList.contains("active")
+        ) || "practice";
+        const previousState = {
+            practiceSessionId: state.practiceSessionId,
+            practiceSnapshotUpdatedAt: state.practiceSnapshotUpdatedAt,
+            practiceStartedAt: state.practiceStartedAt,
+            currentSubject: state.currentSubject,
+            currentTopic: state.currentTopic,
+            practiceMode: state.practiceMode,
+            practiceQuestionCount: state.practiceQuestionCount,
+            practiceQuestions: state.practiceQuestions,
+            practiceQuestionIndex: state.practiceQuestionIndex,
+            practiceAnswers: state.practiceAnswers,
+            practiceDisplayOrders: state.practiceDisplayOrders,
+            practiceSelectedTopicIds: state.practiceSelectedTopicIds,
+            practiceReviewMode: state.practiceReviewMode,
+            practiceGrading: state.practiceGrading
+        };
+
+        const previousTitle = document.getElementById("question-render-title")?.textContent || "";
+        const previousSubtitle = document.getElementById("question-render-subtitle")?.textContent || "";
+
+        // Tạm nạp snapshot cũ vào state để bộ chấm điểm và hàm lưu lịch sử
+        // sử dụng đúng môn, chủ đề, câu hỏi và câu trả lời của phiên cũ.
+        const restored = applyPracticeSnapshot(activeSnapshot, { broadcast: false });
+        if (!restored) {
+            Object.assign(state, previousState);
+            navigate(previousPage);
+            return;
+        }
+
+        const oldGrading = gradePractice();
+        state.practiceGrading = oldGrading;
+        renderPracticeResults(oldGrading);
+        await savePracticeSession(oldGrading);
+
+        // Phiên cũ đã được chấm; xóa snapshot trước khi bắt đầu tạo phiên mới.
+        try {
+            await CacheManager.remove(PRACTICE_SESSION_CACHE_KEY);
+        } catch (error) {
+            console.error("Không thể xóa snapshot phiên cũ:", error);
+            showStatus("Không thể kết thúc phiên cũ vì chưa xóa được dữ liệu phiên. Vui lòng thử lại.", true);
+            Object.assign(state, previousState);
+            navigate(previousPage);
+            return;
+        }
+
+        // Trả lại lựa chọn môn/chủ đề và phạm vi bài mới mà học sinh đang thiết lập.
+        Object.assign(state, previousState);
+        state.practiceSessionId = null;
+        state.practiceSnapshotUpdatedAt = 0;
+        state.practiceStartedAt = 0;
+        resetPracticeSessionState();
+
+        const title = document.getElementById("question-render-title");
+        const subtitle = document.getElementById("question-render-subtitle");
+        if (title) title.textContent = previousTitle;
+        if (subtitle) subtitle.textContent = previousSubtitle;
+        navigate(previousPage);
+    }
+	
+	const sections = getPracticeSections();
     const selectedIds = new Set(state.practiceSelectedTopicIds || []);
     const message = document.getElementById("mode-message");
     const countSelect = document.getElementById("practice-question-count");
@@ -1601,12 +1830,17 @@ async function startPractice(mode) {
     }
 
 	resetPracticeSessionState({ clearQuestions: false });
+    state.practiceSessionId = `practice-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    state.practiceStartedAt = Date.now();
+    state.practiceSnapshotUpdatedAt = 0;
     state.practiceMode = mode;
     state.practiceQuestionCount = requestedCount;
     state.practiceQuestions = shufflePracticeItems(practiceQuestions).slice(0, requestedCount);
     state.practiceSelectedTopicIds = keyword ? [] : Array.from(selectedIds);
     state.practiceQuestionIndex = 0;
     state.practiceAnswers = {};
+
+
 
     const title = document.getElementById("question-render-title");
     const subtitle = document.getElementById("question-render-subtitle");
@@ -1632,6 +1866,8 @@ async function startPractice(mode) {
     }
     renderPracticeQuestion();
     navigate("questionRender");
+	await persistPracticeSnapshot();
+
 }
 
 
@@ -1716,8 +1952,9 @@ document.addEventListener("click", async event => {
         if (target === "topics" && !state.currentSubject) return;
         if (target === "lesson" && !state.currentTopicData) return;
 		if (target === "practice" && pages.questionRender?.classList.contains("active")) {
-			resetPracticeSessionState({ clearQuestions: true });
-		}
+            // Lưu trạng thái hiện tại rồi mới rời màn hình câu hỏi.
+            await persistPracticeSnapshot();
+        }
 
         navigate(target);
         return;
@@ -2365,6 +2602,21 @@ async function init() {
 
         showStatus("Không thể tải danh mục môn học.", true);
     }
+
+    // Khôi phục phiên luyện tập chưa hoàn thành sau khi khởi tạo giao diện.
+    try {
+        const savedPracticeSnapshot = await CacheManager.get(PRACTICE_SESSION_CACHE_KEY);
+        if (savedPracticeSnapshot) {
+            const restored = applyPracticeSnapshot(savedPracticeSnapshot, { broadcast: false });
+            if (restored) {
+                console.info("Đã khôi phục phiên luyện tập đang làm.");
+            } else {
+                console.warn("Snapshot luyện tập không hợp lệ; bỏ qua khôi phục.");
+            }
+        }
+    } catch (restoreError) {
+        console.warn("Không thể khôi phục phiên luyện tập:", restoreError);
+    }
 }
 
 
@@ -2409,6 +2661,12 @@ document.addEventListener("click", event => {
         state.practiceGrading = grading;
         renderPracticeResults(grading);
         savePracticeSession(grading);
+
+        // Chấm điểm là kết thúc phiên đang làm; không khôi phục phiên này như bài chưa hoàn thành.
+        state.practiceSessionId = null;
+        CacheManager.remove(PRACTICE_SESSION_CACHE_KEY).catch(error => {
+            console.warn("Không thể xóa snapshot sau khi chấm điểm:", error);
+        });
         return;
     }
 
@@ -2432,12 +2690,18 @@ document.addEventListener("click", event => {
     if (retryButton) {
         state.practiceQuestionIndex = 0;
         state.practiceAnswers = {};
-		state.practiceReviewMode = false;
-		state.practiceGrading = null;
+        state.practiceReviewMode = false;
+        state.practiceGrading = null;
+        state.practiceSessionId = `practice-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        state.practiceStartedAt = Date.now();
+        state.practiceSnapshotUpdatedAt = 0;
 
         renderPracticeQuestion();
+        persistPracticeSnapshot();
         return;
     }
+
+
 
 
 
@@ -2458,6 +2722,7 @@ document.addEventListener("click", event => {
     if (prev && state.practiceQuestionIndex > 0) {
         state.practiceQuestionIndex--;
         renderPracticeQuestion();
+		persistPracticeSnapshot();
         return;
     }
 
@@ -2467,6 +2732,7 @@ document.addEventListener("click", event => {
     if (next && state.practiceQuestionIndex < questions.length - 1) {
         state.practiceQuestionIndex++;
         renderPracticeQuestion();
+		persistPracticeSnapshot();
         return;
     }
 
@@ -2477,6 +2743,7 @@ document.addEventListener("click", event => {
         const answer = getPracticeAnswer(question);
         answer.selectedLeft = matchLeft.dataset.matchLeftId;
         renderPracticeQuestion();
+		persistPracticeSnapshot();
         return;
     }
 
@@ -2497,6 +2764,7 @@ document.addEventListener("click", event => {
         answer.pairs[leftId] = rightId;
         answer.selectedLeft = "";
         renderPracticeQuestion();
+		persistPracticeSnapshot();
         return;
     }
 
@@ -2505,6 +2773,7 @@ document.addEventListener("click", event => {
     if (nav) {
         state.practiceQuestionIndex = Number(nav.dataset.questionIndex) || 0;
         renderPracticeQuestion();
+		persistPracticeSnapshot();
         return;
     }
 
@@ -2625,7 +2894,10 @@ document.addEventListener("pointerup", event => {
     }
 
     clearOrderingPointerDrag();
-    if (wasDragging && slot) renderPracticeQuestion();
+    if (wasDragging && slot) {
+		renderPracticeQuestion();
+		persistPracticeSnapshot();
+	}
 });
 
 document.addEventListener("pointercancel", event => {
@@ -2656,6 +2928,7 @@ document.addEventListener("click", event => {
     }
 
     renderPracticeQuestion();
+	persistPracticeSnapshot();
 });
 
 document.addEventListener("input", event => {
@@ -2670,5 +2943,15 @@ document.addEventListener("input", event => {
         });
     }
     updatePracticeScopeSummary();
+});
+
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && state.practiceSessionId) {
+        persistPracticeSnapshot();
+    }
+});
+
+window.addEventListener("pagehide", () => {
+    if (state.practiceSessionId) persistPracticeSnapshot();
 });
 
