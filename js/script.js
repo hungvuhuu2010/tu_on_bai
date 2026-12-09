@@ -1124,7 +1124,7 @@ function renderQuestionBody(question, interaction, answer) {
         }
 
         let blankIndex = 0;
-        text = text.replace(/_{3,}(?:\s*\(BLANK\d+\))?|\[\[.*?\]\]|BLANK\d+/gi, (marker) => {
+        text = text.replace(/\{\{BLANK\d+\}\}|_{3,}(?:\s*\(BLANK\d+\))?|\[\[.*?\]\]|BLANK\d+/gi, (marker) => {
 
             if (blankIndex >= blanks.length) return marker;
 

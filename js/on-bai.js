@@ -214,19 +214,42 @@ function replaceImageMarkers(text, images) {
 
 function renderKnowledgeCard(row) {
     const images = getKnowledgeImages(row);
+
     const paragraphs = String(row.content || "")
         .split(/\r\n|\r|\n/)
         .map(line => line.trim())
         .filter(Boolean)
         .map(line => {
-            // Escaping nội dung trước khi cho phép định dạng.
             let text = escapeHTML(line);
+
+            // Bảo vệ công thức LaTeX trước khi xử lý Markdown.
+            // Token không chứa dấu "_" hoặc "*" để không bị regex Markdown tác động.
+            const mathTokens = [];
+            text = text.replace(
+                /\$\$[\s\S]+?\$\$|\$(?!\$)(?:\\.|[^$\\])*?\$/g,
+                formula => {
+                    const token = `KNMATHPLACEHOLDER${mathTokens.length}END`;
+                    mathTokens.push(formula);
+                    return token;
+                }
+            );
+
             text = text.replace(/&lt;br\s*\/?&gt;/gi, "<br>");
             text = text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
             text = text.replace(/__(.+?)__/g, "<strong>$1</strong>");
             text = text.replace(/\*(.+?)\*/g, "<em>$1</em>");
             text = text.replace(/_(.+?)_/g, "<em>$1</em>");
+
             text = replaceImageMarkers(text, images);
+
+            // Khôi phục công thức nguyên vẹn sau khi định dạng văn bản.
+            mathTokens.forEach((formula, index) => {
+                text = text.replaceAll(
+                    `KNMATHPLACEHOLDER${index}END`,
+                    formula
+                );
+            });
+
             return `<p>${text}</p>`;
         })
         .join("");
@@ -241,6 +264,7 @@ function renderKnowledgeCard(row) {
             ${keywords.length ? `<div class="knowledge-keywords"></div>` : ""}
         </section>`;
 }
+
 
 
 export function renderStudySection(data, sectionId, contentElement) {
