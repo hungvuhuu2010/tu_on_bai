@@ -4,7 +4,7 @@
  * Endpoint đã triển khai của người dùng được cấu hình sẵn bên dưới.
  */
 
-const API_URL = "https://script.google.com/macros/s/AKfycbz0VhwiefB6PuL1IhdYJxx9GcOPk76oV8n2HJ5K8Cv87wrc_8_o3VSg2oR5Pdfda_Ic/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzdqvEHOpRZ6-4NUNrf4zCcI6Q6Koj7lgXEADiP-KzoTDnu2_Sf_b0zP7JH54z1_0O_/exec";
 
 function jsonpRequest(params, timeoutMs = 30000) {
     return new Promise((resolve, reject) => {
