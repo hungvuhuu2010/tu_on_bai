@@ -220,19 +220,23 @@ function renderKnowledgeCard(row) {
         .map(line => line.trim())
         .filter(Boolean)
         .map(line => {
-            let text = escapeHTML(line);
+            let text = String(line);
 
-            // Bảo vệ công thức LaTeX trước khi xử lý Markdown.
+            // Bảo vệ công thức LaTeX trước khi mã hóa HTML và xử lý Markdown.
             // Token không chứa dấu "_" hoặc "*" để không bị regex Markdown tác động.
             const mathTokens = [];
+
             text = text.replace(
-                /\$\$[\s\S]+?\$\$|\$(?!\$)(?:\\.|[^$\\])*?\$/g,
+                /\$\$[\s\S]+?\$\$|\$(?!\$)(?:\\.|[^$\\])*?\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)/g,
                 formula => {
                     const token = `KNMATHPLACEHOLDER${mathTokens.length}END`;
                     mathTokens.push(formula);
                     return token;
                 }
             );
+
+            // Mã hóa HTML sau khi đã tách công thức khỏi văn bản.
+            text = escapeHTML(text);
 
             text = text.replace(/&lt;br\s*\/?&gt;/gi, "<br>");
             text = text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
@@ -242,14 +246,14 @@ function renderKnowledgeCard(row) {
 
             text = replaceImageMarkers(text, images);
 
-            // Khôi phục công thức nguyên vẹn sau khi định dạng văn bản.
+            // Khôi phục công thức sau định dạng Markdown.
+            // Mã hóa HTML để các ký tự như <, > không trở thành HTML thật.
             mathTokens.forEach((formula, index) => {
                 text = text.replaceAll(
                     `KNMATHPLACEHOLDER${index}END`,
-                    formula
+                    () => escapeHTML(formula)
                 );
             });
-
             return `<p>${text}</p>`;
         })
         .join("");
